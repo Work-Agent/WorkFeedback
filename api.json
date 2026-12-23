@@ -1,0 +1,192 @@
+{
+  "commands": [
+    {
+      "name": "feedback-board.saveShot",
+      "args": {
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "feedback-board.submit",
+      "args": {
+        "type": {
+          "enum": [
+            "需求建议",
+            "使用BUG",
+            "使用咨询",
+            "其他"
+          ],
+          "default": "使用BUG"
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "dept": {
+          "type": "string"
+        },
+        "shot": {
+          "type": "string"
+        },
+        "shots": {
+          "type": "string"
+        },
+        "savedShots": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "feedback-board.list",
+      "args": {
+        "limit": {
+          "type": "number",
+          "default": 20
+        }
+      }
+    },
+    {
+      "name": "feedback-board.feed",
+      "args": {
+        "limit": {
+          "type": "number",
+          "default": 200
+        },
+        "refresh": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    {
+      "name": "feedback-board.setState",
+      "args": {
+        "key": {
+          "type": "string",
+          "required": true
+        },
+        "status": {
+          "enum": [
+            "todo",
+            "doing",
+            "done"
+          ],
+          "default": "todo"
+        }
+      }
+    },
+    {
+      "name": "feedback-board.probe",
+      "args": {}
+    },
+    {
+      "name": "feedback-board.notifyTest",
+      "args": {}
+    },
+    {
+      "name": "feedback-board.transcribe",
+      "args": {
+        "audio": {
+          "type": "string",
+          "required": true
+        },
+        "mime": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string",
+          "default": "zh-CN"
+        }
+      }
+    },
+    {
+      "name": "feedback-board.configure",
+      "args": {
+        "endpoint": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "clearToken": {
+          "type": "boolean",
+          "default": false
+        },
+        "asrEndpoint": {
+          "type": "string"
+        },
+        "asrModel": {
+          "type": "string"
+        },
+        "asrToken": {
+          "type": "string"
+        },
+        "clearAsrToken": {
+          "type": "boolean",
+          "default": false
+        },
+        "profileName": {
+          "type": "string"
+        },
+        "profileDept": {
+          "type": "string"
+        },
+        "dtAppKey": {
+          "type": "string"
+        },
+        "dtAppSecret": {
+          "type": "string"
+        },
+        "clearDtSecret": {
+          "type": "boolean",
+          "default": false
+        },
+        "dtBaseId": {
+          "type": "string"
+        },
+        "dtSheet": {
+          "type": "string"
+        },
+        "dtOperatorId": {
+          "type": "string"
+        },
+        "dtDeptId": {
+          "type": "string"
+        },
+        "dtVersion": {
+          "type": "string"
+        },
+        "dtPluginName": {
+          "type": "string"
+        },
+        "dtAppendEnv": {
+          "type": "boolean",
+          "default": true
+        },
+        "dtWebhook": {
+          "type": "string"
+        },
+        "clearDtWebhook": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    {
+      "name": "feedback-board.state",
+      "args": {}
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "workstudio-feedback-board",
+  "version": "0.1.0",
+  "description": "WorkStudio 反馈收集插件：在应用内提交需求与 BUG，直接进入团队反馈清单",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./workstudio": "./dist/engine.js"
+  },
+  "workstudio": {
+    "id": "feedback-board",
+    "label": "反馈与建议",
+    "pages": {
+      "content": "dist/index.html"
+    }
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "package": "node tools/build.mjs && node tools/package.mjs",
+    "package:installer": "node tools/installer.mjs",
+    "verify": "node tools/verify.mjs",
+    "deploy": "node tools/deploy.mjs",
+    "pretest": "node tools/build.mjs",
+    "test": "node tests/run.mjs",
+    "pretest:unit": "node tools/build.mjs",
+    "test:unit": "node tests/run.mjs unit",
+    "pretest:e2e": "node tools/build.mjs",
+    "test:e2e": "node tests/run.mjs e2e",
+    "pretest:render": "node tools/build.mjs",
+    "test:render": "node tests/run.mjs render",
+    "test:live": "node tests/run.mjs live"
+  },
+  "devDependencies": {
+    "@work-studio/sdk": "0.3.8",
+    "esbuild": "0.25.12"
+  }
+}

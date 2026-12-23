@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>反馈与建议</title>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:transparent; --card:#fff; --line:#E4E7EC; --line-soft:#EEF0F3;
+    --ink:#14181F; --ink2:#576071; --ink3:#8A93A3;
+    --accent:#2563EB; --accent-soft:#EBF1FE;
+    --bug:#D93A3F; --bug-soft:#FCEFEF;
+    --ok:#0F8A5F; --ok-soft:#E9F7F1;
+    --r:12px;
+  }
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);min-height:100%;
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input,textarea,select{font-family:inherit;font-size:inherit;color:inherit}
+  .wrap{max-width:980px;margin:0 auto;padding:20px 20px 44px}
+
+  /* header */
+  .head{display:flex;align-items:flex-start;gap:10px;margin-bottom:16px}
+  .head h1{font-size:17px;font-weight:650;letter-spacing:-.02em;margin:0;line-height:1.4}
+  .head p{margin:3px 0 0;font-size:12px;color:var(--ink3)}
+  .badge{
+    margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11.5px;
+    color:var(--ink2);background:#fff;border:1px solid var(--line);border-radius:20px;padding:4px 10px;
+    white-space:nowrap;flex:0 0 auto;
+  }
+  .badge em{font-style:normal;font-weight:400;opacity:.85}
+  .badge i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+
+  .banner{
+    display:none;align-items:center;gap:8px;background:#FFFBEB;border:1px solid #F1E0B5;
+    color:#8A6516;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:16px;
+  }
+  .banner.on{display:flex}
+
+  .grid{display:grid;grid-template-columns:1.25fr .9fr;gap:16px;align-items:start}
+  @media (max-width:780px){
+    .grid{grid-template-columns:1fr}
+    .wrap{padding:16px 16px 36px}
+    .head h1{font-size:16.5px}
+    .card-b{padding:14px}
+    textarea{min-height:104px}
+    .field{margin-top:14px}
+    .actions{margin-top:14px}
+    .hist{max-height:none}
+  }
+  @media (max-width:560px){
+    .badge em{display:none}
+  }
+  @media (max-width:470px){
+    .seg button{font-size:11.5px;padding:6px 4px}
+  }
+  @media (max-width:430px){
+    .wrap{padding:14px 12px 30px}
+    .head p{display:none}
+    .row{flex-direction:column;gap:12px}
+    .badge{font-size:11px;padding:3px 8px}
+  }
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  .card-h{padding:13px 16px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:8px}
+  .card-h b{font-size:13.5px;font-weight:620}
+  .card-h span{margin-left:auto;font-size:11.5px;color:var(--ink3)}
+  .card-b{padding:16px}
+
+  /* 类型 */
+  .seg{display:inline-flex;background:#EFF1F4;border-radius:9px;padding:3px;gap:2px;width:100%}
+  .seg button{
+    flex:1;border:none;background:none;padding:6px 10px;border-radius:7px;font-size:12.5px;
+    font-weight:600;color:var(--ink2);cursor:pointer;transition:.14s;
+  }
+  .seg button:hover{color:var(--ink)}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+  .seg button.on.t-req{color:#1D4ED8}
+  .seg button.on.t-bug{color:#A96800}
+  .seg button.on.t-ask{color:#0B7A52}
+  .seg button.on.t-other{color:#B32B30}
+
+  /* 类型说明条：切分段时整条跟着换，避免「点了没反应」 */
+  .type-tip{
+    display:flex;align-items:flex-start;gap:8px;margin-top:10px;padding:8px 10px;
+    background:#F5F7FA;border-radius:9px;font-size:11.8px;line-height:1.6;color:var(--ink2);
+  }
+  .type-tip .dot{width:6px;height:6px;border-radius:3px;margin-top:6px;flex:0 0 auto;background:var(--ink3)}
+  .type-tip b{font-weight:650;margin-right:3px}
+  .type-tip[data-t="需求建议"] .dot{background:#1D4ED8}
+  .type-tip[data-t="需求建议"] b{color:#1D4ED8}
+  .type-tip[data-t="使用BUG"] .dot{background:#A96800}
+  .type-tip[data-t="使用BUG"] b{color:#A96800}
+  .type-tip[data-t="使用咨询"] .dot{background:#0B7A52}
+  .type-tip[data-t="使用咨询"] b{color:#0B7A52}
+  .type-tip[data-t="其他"] .dot{background:#8A93A3}
+  .type-tip[data-t="其他"] b{color:#5A6472}
+
+  .field{margin-top:16px}
+  .label{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:7px;display:flex;align-items:center;gap:6px}
+  .label em{font-style:normal;color:var(--ink3);font-weight:400}
+  textarea{
+    width:100%;min-height:132px;border:1px solid var(--line);border-radius:10px;padding:11px 12px;
+    font-size:13.5px;line-height:1.65;resize:vertical;outline:none;background:#fff;transition:.15s;
+  }
+  textarea:focus{border-color:#AFC4F8;box-shadow:0 0 0 3px rgba(37,99,235,.09)}
+  textarea::placeholder{color:#A8B0BE}
+  .count{font-size:11px;color:var(--ink3);text-align:right;margin-top:4px}
+
+  /* 语音 */
+  .mic{
+    display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border-radius:7px;
+    border:1px solid var(--line);background:#fff;font-size:11.5px;font-weight:600;color:var(--ink2);
+    cursor:pointer;margin-left:auto;transition:.14s;
+  }
+  .mic:hover{border-color:#C3CCDA;color:var(--ink)}
+  .mic:disabled{opacity:.6;cursor:default}
+  .mic.rec{background:var(--bug-soft);border-color:#F1C7C9;color:#B32B30}
+  .mic.rec:hover{border-color:#E9AFB2}
+  .mic .pulse{
+    width:6px;height:6px;border-radius:50%;background:#D93A3F;display:none;
+    box-shadow:0 0 0 0 rgba(217,58,63,.5);animation:pulse 1.3s infinite;
+  }
+  .mic.rec .pulse{display:block}
+  .mic.rec .mico{display:none}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(217,58,63,.45)}
+    70%{box-shadow:0 0 0 7px rgba(217,58,63,0)}
+    100%{box-shadow:0 0 0 0 rgba(217,58,63,0)}
+  }
+  .voice-hint{display:none;font-size:11.5px;color:var(--ink3);margin-top:7px;line-height:1.5}
+  .voice-hint.on{display:block}
+  .voice-hint b{color:#B32B30;font-weight:600}
+
+  .row{display:flex;gap:10px}
+  .row > *{flex:1;min-width:0}
+  input.txt{
+    width:100%;height:36px;border:1px solid var(--line);border-radius:9px;padding:0 11px;
+    outline:none;transition:.15s;font-size:13px;
+  }
+  input.txt:focus{border-color:#AFC4F8;box-shadow:0 0 0 3px rgba(37,99,235,.09)}
+
+  /* 截图 */
+  .shot-zone{
+    border:1px dashed #CBD3E0;border-radius:10px;background:#FAFBFD;padding:14px;
+    display:flex;align-items:center;gap:10px;cursor:pointer;transition:.15s;
+  }
+  .shot-zone:hover{border-color:#AFC4F8;background:#F6F9FF}
+  .shot-zone .txt{font-size:12.5px;color:var(--ink2)}
+  .shot-zone .sub{font-size:11.5px;color:var(--ink3);margin-top:2px}
+  .shot-zone .cnt{margin-left:auto;font-size:11px;color:var(--ink3);white-space:nowrap}
+  .shot-zone.full{cursor:default;background:#FAFAFB;border-color:#E4E7ED}
+  .shot-zone.full:hover{border-color:#E4E7ED;background:#FAFAFB}
+  .shot-zone.drag{border-color:#8FB0F5;background:#F1F6FF}
+
+  /* 缩略图：固定小方块，不再用原图撑开布局 */
+  .shot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:10px}
+  .shot-thumb{
+    position:relative;aspect-ratio:1/1;border:1px solid var(--line);border-radius:10px;
+    overflow:hidden;background:#F3F5F8;cursor:zoom-in;
+  }
+  .shot-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .shot-thumb .x{
+    position:absolute;top:3px;right:3px;width:19px;height:19px;border-radius:6px;border:none;
+    background:rgba(20,24,31,.62);color:#fff;cursor:pointer;display:grid;place-items:center;padding:0;
+  }
+  .shot-thumb .x:hover{background:rgba(20,24,31,.86)}
+  .shot-thumb .nm{
+    position:absolute;left:0;right:0;bottom:0;padding:3px 5px;font-size:9.5px;line-height:1.3;
+    color:#fff;background:linear-gradient(transparent,rgba(12,16,22,.62));
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .shot-viewer{
+    position:fixed;inset:0;z-index:80;background:rgba(12,15,20,.74);
+    display:none;align-items:center;justify-content:center;padding:32px;cursor:zoom-out;
+  }
+  .shot-viewer.on{display:flex}
+  .shot-viewer img{max-width:100%;max-height:100%;border-radius:10px;background:#fff}
+
+  .actions{display:flex;align-items:center;gap:10px;margin-top:18px}
+  .btn{
+    height:38px;padding:0 18px;border-radius:9px;border:1px solid var(--line);background:#fff;
+    font-size:13px;font-weight:600;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:7px;
+  }
+  .btn:hover{background:#FAFBFC}
+  .btn.primary{background:#1A2333;color:#fff;border-color:#1A2333}
+  .btn.primary:hover{background:#25303F}
+  .btn.primary:disabled{opacity:.55;cursor:default}
+  .btn.ghost{border-color:transparent;background:none;color:var(--ink2);padding:0 6px}
+  .btn.ghost:hover{background:#F1F3F7;color:var(--ink)}
+  .hint{font-size:11.5px;color:var(--ink3)}
+
+  .done{
+    display:none;padding:8px 0 2px;
+  }
+  .done.on{display:block}
+  .ok-box{
+    display:flex;gap:10px;background:var(--ok-soft);border:1px solid #CBE9DC;border-radius:10px;
+    padding:12px 13px;font-size:12.8px;color:#0B6B4A;line-height:1.6;
+  }
+  .ok-box b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600}
+
+  /* 历史 */
+  .hist{max-height:520px;overflow:auto}
+  .item{padding:11px 16px;border-bottom:1px solid var(--line-soft);cursor:default}
+  .item:last-child{border-bottom:none}
+  .item-top{display:flex;align-items:center;gap:7px;margin-bottom:4px}
+  .tag{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:5px;line-height:1.7}
+  .tag.req{background:#EBF1FE;color:#1D4ED8}
+  .tag.bug{background:#FDF3E3;color:#A96800}
+  .tag.ask{background:#E9F7F1;color:#0B7A52}
+  .tag.other{background:#FCEFEF;color:#B32B30}
+  .item-top time{margin-left:auto;font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums}
+  .item p{
+    margin:0;font-size:12.6px;line-height:1.55;color:#252C36;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .item.open p{-webkit-line-clamp:unset}
+  .item-foot{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:11px;color:var(--ink3)}
+  .item-foot .dot{width:2px;height:2px;border-radius:50%;background:#C6CDD8}
+  .empty{padding:34px 16px;text-align:center;color:var(--ink3);font-size:12.5px;line-height:1.8}
+
+  /* 设置 */
+  .adv{margin-top:16px;border-top:1px solid var(--line-soft);padding-top:14px}
+  .adv summary{font-size:12px;color:var(--ink2);cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
+  .adv summary::-webkit-details-marker{display:none}
+  .adv summary::before{content:"›";font-size:15px;color:var(--ink3);transition:.15s;display:inline-block}
+  .adv[open] summary::before{transform:rotate(90deg)}
+  .adv .inner{margin-top:11px}
+  .adv .field{margin-top:10px}
+  .status{font-size:11.5px;color:var(--ink3);margin-top:8px;line-height:1.6}
+  .status b{color:var(--ink2);font-weight:600}
+  .status.ok{color:var(--ok)}
+  .status.err{color:var(--bug)}
+  .chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink2);cursor:pointer;margin-top:2px}
+  .chk input{width:14px;height:14px;accent-color:var(--accent);cursor:pointer}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);background:#14181F;color:#fff;
+    font-size:12.5px;padding:9px 15px;border-radius:9px;opacity:0;transition:.2s;pointer-events:none;
+    box-shadow:0 10px 26px rgba(16,24,40,.24);z-index:20;
+  }
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  .toast.err{background:#8E2226}
+
+  /* 页签 */
+  .tabs{display:flex;gap:4px;background:#EFF1F4;border-radius:10px;padding:3px;margin-bottom:14px}
+  .tab{
+    flex:1;border:none;background:none;height:30px;border-radius:8px;font-size:12.5px;
+    font-weight:600;color:var(--ink2);cursor:pointer;transition:.14s;
+  }
+  .tab:hover{color:var(--ink)}
+  .tab.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+  .tab em{font-style:normal;color:var(--ink3);font-weight:500;margin-left:4px;font-size:11px}
+  .pane{display:none}
+  .pane.on{display:block}
+
+  /* 反馈墙 */
+  .chips{display:flex;gap:6px;overflow-x:auto;padding:1px 0 3px;scrollbar-width:none;margin-top:9px}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{
+    border:1px solid var(--line);background:#fff;border-radius:14px;padding:4px 11px;font-size:11.5px;
+    font-weight:600;color:var(--ink2);cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:.14s;
+  }
+  .chip:hover{border-color:#C3CCDA}
+  .chip.on{background:#1A2333;border-color:#1A2333;color:#fff}
+  .fbar{display:flex;align-items:center;gap:8px}
+  .vswitch{display:inline-flex;background:#EFF1F4;border-radius:8px;padding:2px}
+  .vswitch button{
+    border:none;background:none;height:24px;padding:0 13px;border-radius:6px;font-size:12px;
+    font-weight:600;color:var(--ink2);cursor:pointer;transition:.14s;
+  }
+  .vswitch button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+  .fbar .btn{margin-left:auto;height:26px;font-size:12px;padding:0 10px;border-radius:7px}
+  .fsel{display:flex;gap:7px;margin-top:8px}
+  .fsel select{
+    flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:8px;padding:0 8px;
+    font-size:12px;color:var(--ink2);background:#fff;outline:none;
+  }
+  .fsel select:focus{border-color:#AFC4F8}
+  .feed-meta{display:flex;align-items:center;gap:8px;margin:9px 2px 8px;font-size:11.5px;color:var(--ink3);min-height:16px}
+  .feed-meta b{color:var(--ink2);font-weight:600}
+
+  /* 看板 */
+  .fboard{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:start}
+  .fboard.on{display:grid}
+  .fcol{min-width:0}
+  .fcol-h{display:flex;align-items:center;gap:6px;padding:2px 2px 7px;font-size:11.5px;font-weight:650;color:#3C4552}
+  .fcol-h .d{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
+  .fcol-h .n{margin-left:auto;font-size:10.5px;color:var(--ink3);font-weight:500;background:#F1F3F6;border-radius:9px;padding:0 6px}
+  .fcol-b{display:flex;flex-direction:column;gap:7px;min-height:64px;border-radius:10px;padding:2px;transition:.15s}
+  .fcol-b.over{background:#F2F6FF;outline:1.5px dashed #AFC4F8}
+  .stabs{display:none;gap:5px;margin:2px 0 9px}
+  .stabs button{
+    flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;height:29px;font-size:11.5px;
+    font-weight:600;color:var(--ink2);cursor:pointer;transition:.14s;
+  }
+  .stabs button em{font-style:normal;color:var(--ink3);font-weight:500;margin-left:3px}
+  .stabs button.on{background:#1A2333;border-color:#1A2333;color:#fff}
+  .stabs button.on em{color:rgba(255,255,255,.72)}
+
+  /* 卡片 */
+  .fcard{
+    border:1px solid var(--line);border-radius:11px;padding:10px 11px;background:#fff;
+    cursor:pointer;transition:.14s;
+  }
+  .fcard:hover{border-color:#C9D4E8}
+  .fcard.dragging{opacity:.5}
+  .fc-top{display:flex;align-items:center;gap:5px;margin-bottom:5px;min-width:0}
+  .fc-id{
+    font-size:10px;color:var(--ink3);margin-left:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    letter-spacing:.2px;white-space:nowrap;flex:0 1 auto;
+    max-width:52%;overflow:hidden;text-overflow:ellipsis;
+  }
+  .pchip{font-size:9.5px;font-weight:650;padding:1px 5px;border-radius:5px;white-space:nowrap}
+  .p0{color:#C33136;background:#FBEDED}
+  .p1{color:#A96800;background:#FDF3E3}
+  .p2{color:#2A4FD4;background:#EEF2FD}
+  .p3{color:#68717F;background:#F1F3F6}
+  .fc-desc{
+    margin:0;font-size:12.6px;line-height:1.6;color:#252C36;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .fcard.open .fc-desc{-webkit-line-clamp:unset}
+  .fc-foot{display:flex;align-items:center;gap:5px;margin-top:7px;font-size:10.5px;color:var(--ink3);min-width:0}
+  .fc-foot .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-foot .dot{width:2px;height:2px;border-radius:50%;background:#C6CDD8;flex:0 0 2px}
+  .fc-foot time{margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}
+  .av{
+    width:16px;height:16px;border-radius:50%;background:#EEF1F6;display:grid;place-items:center;
+    font-size:9.5px;color:var(--ink2);font-weight:650;flex:0 0 16px;
+  }
+  .fc-extra{display:none;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--ink3);line-height:1.7}
+  .fcard.open .fc-extra{display:block}
+  .fc-extra div{margin-bottom:3px}
+  .fc-extra b{color:var(--ink2);font-weight:600}
+  .fc-extra a{color:var(--accent);text-decoration:none}
+  .fc-extra a:hover{text-decoration:underline}
+  .stbtns{display:flex;gap:5px;margin-top:8px}
+  .stbtns button{
+    flex:1;height:26px;border:1px solid var(--line);background:#fff;border-radius:7px;
+    font-size:11px;font-weight:600;color:var(--ink2);cursor:pointer;transition:.14s;
+  }
+  .stbtns button:hover{border-color:#C3CCDA;color:var(--ink)}
+  .stbtns button.on{background:#1A2333;border-color:#1A2333;color:#fff}
+
+  /* 列表 */
+  .flist{display:none}
+  .flist.on{display:block}
+  .lrow{display:flex;gap:8px;align-items:flex-start;padding:9px 2px;border-bottom:1px solid var(--line-soft);cursor:pointer}
+  .lrow:last-child{border-bottom:none}
+  .lmain{min-width:0;flex:1}
+  .lmain p{
+    margin:0;font-size:12.4px;line-height:1.55;color:#252C36;
+    display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .lrow.open .lmain p{-webkit-line-clamp:unset}
+  .lsub{margin-top:3px;font-size:10.5px;color:var(--ink3);display:flex;align-items:center;gap:5px;min-width:0}
+  .lsub .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lst{font-size:10px;padding:1px 6px;border-radius:5px;white-space:nowrap;flex:0 0 auto;margin-top:2px}
+  .lcode{
+    margin-left:auto;font-size:10px;color:var(--ink3);white-space:nowrap;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2px;
+  }
+  .st-todo{background:#F1F3F6;color:#6B7787}
+  .st-doing{background:#FDF4E5;color:#C97A05}
+  .st-done{background:#E9F7F1;color:#0F8A5F}
+  .feed-note{font-size:11.5px;color:#8A6516;background:#FFFBEB;border:1px solid #F1E0B5;border-radius:9px;padding:7px 10px;margin-bottom:9px}
+
+  @media (max-width:640px){
+    .fboard{grid-template-columns:1fr}
+    .stabs{display:flex}
+    .fcol{display:none}
+    .fcol.on{display:block}
+    .fcol-h{display:none}
+  }
+
+/* feedback-board dark theme */
+:root{color-scheme:light}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme:dark;
+    --card:#1f2329;--line:#343a43;--line-soft:#2a2f36;
+    --ink:#e8eaed;--ink2:#b6bdc8;--ink3:#8b93a1;
+    --accent:#8aa6ff;--accent-soft:#1e2a45;
+    --bug:#ff8f92;--bug-soft:#3a2224;
+    --ok:#5bd0a9;--ok-soft:#17332a;
+    --surface:#23272d;--surface-2:#1f2329;--soft:#2b3037;
+    --hover:#2f343c;--input:#22262c;--line-strong:#3c434d;
+  }
+  .badge{background:var(--surface);border-color:var(--line)}
+  .banner{background:#332b1a;border-color:#5a4a24;color:#e8c47a}
+  .seg{background:var(--soft)}
+  .seg button.on{background:#3a4048!important;color:var(--ink)!important}
+  .seg button.on.t-req{color:#9db4ff}
+  .seg button.on.t-bug{color:#e8b45a}
+  .seg button.on.t-ask{color:#6fd6b0}
+  .seg button.on.t-other{color:#ff9a9e}
+  .type-tip{background:var(--surface-2)}
+  .type-tip[data-t="需求建议"] b{color:#9db4ff}
+  .type-tip[data-t="使用BUG"] b{color:#e8b45a}
+  .type-tip[data-t="使用咨询"] b{color:#6fd6b0}
+  .type-tip[data-t="其他"] b{color:#c0c6cf}
+  textarea,input.txt{background:var(--input)!important;color:var(--ink)!important;border-color:var(--line)}
+  textarea:focus,input.txt:focus{border-color:#4f6bed;box-shadow:0 0 0 3px rgba(79,107,237,.22)}
+  textarea::placeholder,input.txt::placeholder{color:#77808e}
+  .mic{background:var(--surface);border-color:var(--line)}
+  .mic:hover{border-color:var(--line-strong)}
+  .mic.rec{background:var(--bug-soft);border-color:#7a3b3e;color:#ff9a9e}
+  .shot-zone{background:var(--surface-2);border-color:#3c434d}
+  .shot-zone:hover{background:#26303f;border-color:#4f6bed}
+  .shot-zone.full,.shot-zone.full:hover{background:var(--surface-2);border-color:var(--line)}
+  .shot-zone.drag{background:#1e2b45;border-color:#4f6bed}
+  .shot-thumb{background:var(--soft)}
+  .shot-viewer img{background:var(--card)}
+  .btn{background:var(--surface);border-color:var(--line)}
+  .btn:hover{background:var(--hover)}
+  .btn.primary{background:#4f6bed;border-color:#4f6bed;color:#fff}
+  .btn.primary:hover{background:#6380f5}
+  .btn.ghost:hover{background:var(--hover)}
+  .ok-box{background:var(--ok-soft);border-color:#285844;color:#8ee0c2}
+  .item p,.fc-desc,.lmain p{color:var(--ink)}
+  .item-foot .dot,.fc-foot .dot{background:#59616c}
+  .tag.req{background:#1e2a47;color:#9db4ff}
+  .tag.bug{background:#3a2e18;color:#e8b45a}
+  .tag.ask{background:#17332a;color:#6fd6b0}
+  .tag.other{background:#3a2224;color:#ff9a9e}
+  .tabs{background:var(--soft)}
+  .tab.on{background:#3a4048!important;color:var(--ink)!important}
+  .chip{background:var(--surface);border-color:var(--line)}
+  .chip:hover{border-color:var(--line-strong)}
+  .chip.on{background:#4f6bed;border-color:#4f6bed;color:#fff}
+  .vswitch{background:var(--soft)}
+  .vswitch button.on{background:#3a4048;color:var(--ink)}
+  .fsel select{background:var(--input);color:var(--ink2);border-color:var(--line)}
+  .fcol-h{color:var(--ink2)}
+  .fcol-h .n{background:var(--soft)}
+  .fcol-b.over{background:#1f2a40;outline-color:#4f6bed}
+  .stabs button{background:var(--surface);border-color:var(--line)}
+  .stabs button.on{background:#4f6bed;border-color:#4f6bed;color:#fff}
+  .fcard{background:var(--surface-2);border-color:var(--line)}
+  .fcard:hover{border-color:var(--line-strong)}
+  .p0{color:#ff9a9e;background:#3a2224}
+  .p1{color:#e8b45a;background:#3a2e18}
+  .p2{color:#9db4ff;background:#1e2a47}
+  .p3{color:#c0c6cf;background:#2f343b}
+  .av{background:var(--soft)}
+  .stbtns button{background:var(--surface);border-color:var(--line)}
+  .stbtns button.on{background:#4f6bed;border-color:#4f6bed;color:#fff}
+  .st-todo{background:#2f343b;color:#c0c6cf}
+  .st-doing{background:#3a2e18;color:#e8b45a}
+  .st-done{background:#17332a;color:#6fd6b0}
+  .feed-note{background:#332b1a;border-color:#5a4a24;color:#e8c47a}
+  .toast{background:#e8eaed;color:#16181c;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+  .toast.err{background:#c84a4e;color:#fff}
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>反馈与建议</h1>
+      <p>提需求、报 BUG、问咨询，直接进团队清单</p>
+    </div>
+    <span class="badge"><i></i><span id="envLine">本机</span><em id="envState">· 已连接</em></span>
+  </div>
+
+  <div class="banner" id="banner">
+    <span>当前不在 WorkStudio 内运行，提交会复制到剪贴板，不会写入收件箱。</span>
+  </div>
+
+  <!-- 反馈查看/列表暂时不在插件内展示，统一在钉钉在线表格查看 -->
+  <div class="tabs" id="tabs" style="display:none">
+    <button class="tab on" data-tab="write">写反馈</button>
+    <button class="tab" data-tab="feed">看反馈<em id="tabCount"></em></button>
+  </div>
+
+  <div class="pane on" id="pane-write">
+  <div class="grid">
+    <!-- 表单 -->
+    <section class="card">
+      <div class="card-h"><b>新建反馈</b><span id="formState">未提交</span></div>
+      <div class="card-b">
+        <div class="seg" id="seg">
+          <button data-type="需求建议" class="t-req on">需求建议</button>
+          <button data-type="使用BUG" class="t-bug">使用BUG</button>
+          <button data-type="使用咨询" class="t-ask">使用咨询</button>
+          <button data-type="其他" class="t-other">其他</button>
+        </div>
+
+        <div class="type-tip" id="typeTip" data-t="需求建议">
+          <span class="dot"></span>
+          <div><b id="typeTipName">需求建议</b><span id="typeTipText"></span></div>
+        </div>
+
+        <div class="field">
+          <div class="label">问题描述 <em>必填</em>
+            <button class="mic" id="mic" type="button" title="语音输入">
+              <svg class="mico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.6" y="1.8" width="4.8" height="8" rx="2.4"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2" stroke-linecap="round"/></svg>
+              <span class="pulse"></span>
+              <span id="micLabel">语音</span>
+            </button>
+          </div>
+          <textarea id="text" placeholder="描述越具体越好：想到什么写什么，都行。 可直接粘贴截图，支持多张。"></textarea>
+          <div class="count"><span id="cnt">0</span> / 4000</div>
+          <div class="voice-hint" id="voiceHint"></div>
+        </div>
+
+        <div class="field">
+          <div class="label">截图 <em>可选 · 支持粘贴 / 拖入，可多张</em></div>
+          <div class="shot-zone" id="shotZone">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="#8A93A3" stroke-width="1.4"><rect x="2.6" y="4" width="14.8" height="12" rx="2.4"/><circle cx="7.2" cy="8.2" r="1.4"/><path d="M3.4 13.6l3.6-3.2 3 2.6 2.6-2.4 3.6 3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div>
+              <div class="txt" id="shotTip">点击选择图片，或直接粘贴</div>
+              <div class="sub">PNG / JPG，单张不超过 12MB，最多 6 张</div>
+            </div>
+            <span class="cnt" id="shotCnt"></span>
+          </div>
+          <div class="shot-grid" id="shotGrid"></div>
+        </div>
+
+        <div class="field row">
+          <div>
+            <div class="label">你的名字 <em>默认值可在设置中配置</em></div>
+            <input class="txt" id="name" placeholder="如 李保磊">
+          </div>
+          <div>
+            <div class="label">部门 <em>可选</em></div>
+            <input class="txt" id="dept" placeholder="如 网联业务中心-开发">
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="btn primary" id="submit">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2L7 9" stroke-linecap="round"/><path d="M14 2l-4.2 12L7 9 2 6.2 14 2z" stroke-linejoin="round"/></svg>
+            提交反馈
+          </button>
+          <span class="hint">⌘ / Ctrl + Enter</span>
+        </div>
+
+        <div class="done" id="done">
+          <div class="ok-box">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#0F8A5F" stroke-width="1.7" style="flex:0 0 16px;margin-top:2px"><circle cx="8" cy="8" r="6"/><path d="M5.2 8.2l1.9 1.9 3.7-3.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div>已收到 <b id="doneId"></b><br><span id="doneNote">已写入本机收件箱</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 历史 -->
+    <section class="card">
+      <div class="card-h" style="display:none">
+        <b>我提交的</b>
+        <span id="histCount">—</span>
+      </div>
+      <div class="hist" id="hist" style="display:none">
+        <div class="empty">还没有提交过反馈</div>
+      </div>
+      <div class="card-b" style="display:none;border-top:1px solid var(--line-soft);gap:8px;padding:12px 16px">
+        <button class="btn" id="export" style="height:32px;font-size:12.5px">导出 CSV</button>
+        <button class="btn" id="refresh" style="height:32px;font-size:12.5px">刷新</button>
+      </div>
+
+      <div class="card-h"><b>设置</b></div>
+      <div class="card-b" style="padding-top:0">
+        <details class="adv" id="adv">
+          <summary>身份与收集接口设置</summary>
+          <div class="inner">
+            <div class="field row">
+              <div>
+                <div class="label">默认姓名 <em>保存后自动带出</em></div>
+                <input class="txt" id="profileName" placeholder="如 李保磊">
+              </div>
+              <div>
+                <div class="label">默认部门 <em>保存后自动带出</em></div>
+                <input class="txt" id="profileDept" placeholder="如 网联业务中心-开发">
+              </div>
+            </div>
+            <div class="hint" style="margin:0 0 10px">配置一次即可，提交表单时自动填入，不用每次填写；提交时修改也会被记住。</div>
+            <div class="field">
+              <div class="label">接口地址 <em>可选，不配置则只保存在本机</em></div>
+              <input class="txt" id="endpoint" placeholder="https://你的收集服务/api/feedback">
+            </div>
+            <div class="field">
+              <div class="label">访问令牌 <em>可选，按收集服务要求填写</em></div>
+              <input class="txt" id="token" type="password" placeholder="Bearer token">
+            </div>
+            <div class="field">
+              <div class="label">语音识别接口 <em>OpenAI 兼容或自建</em></div>
+              <input class="txt" id="asrEndpoint" placeholder="https://api.openai.com/v1/audio/transcriptions">
+            </div>
+            <div class="field row">
+              <div>
+                <div class="label">识别模型 <em>可选</em></div>
+                <input class="txt" id="asrModel" placeholder="whisper-1">
+              </div>
+              <div>
+                <div class="label">识别令牌 <em>可选</em></div>
+                <input class="txt" id="asrToken" type="password" placeholder="Bearer token">
+              </div>
+            </div>
+            <div class="actions" style="margin-top:12px">
+              <button class="btn" id="saveCfg" style="height:32px;font-size:12.5px">保存</button>
+            </div>
+            <div class="status" id="cfgStatus">—</div>
+          </div>
+        </details>
+
+        <details class="adv" id="dtAdv">
+          <summary>旧钉钉 AI 表格直写（可留空）</summary>
+          <div class="inner">
+            <div style="font-size:11px;line-height:1.6;color:#71717a;margin:0 0 10px">
+              当前默认走「内部收集服务」，写入 <b>反馈群问题记录清单</b>。这里仅保留旧的 AI 表格直写，留空即可。<br>
+              旧配置：AI 表格 <b>amweZ92…BD6p</b> · 表 <b>N2q0ASA</b>（修改意见）。
+            </div>
+            <div class="label" style="margin-bottom:6px">企业内部应用凭证 <em>钉钉开放平台 → 应用管理</em></div>
+            <div class="field row" style="margin-top:0">
+              <div>
+                <div class="label">AppKey</div>
+                <input class="txt" id="dtAppKey" type="password" placeholder="dingxxxxxxxx" autocomplete="off">
+              </div>
+              <div>
+                <div class="label">AppSecret</div>
+                <input class="txt" id="dtAppSecret" type="password" placeholder="留空则不修改" autocomplete="off">
+              </div>
+            </div>
+            <div class="field">
+              <div class="label">operatorId <em>unionId，写操作的操作人</em></div>
+              <input class="txt" id="dtOperatorId" placeholder="团队可统一填同一个人">
+            </div>
+            <div class="field row">
+              <div>
+                <div class="label">Base ID</div>
+                <input class="txt" id="dtBaseId" placeholder="留空＝amweZ92PV6vjaONEiRALXko6VxEKBD6p">
+              </div>
+              <div>
+                <div class="label">数据表 <em>名称或 ID</em></div>
+                <input class="txt" id="dtSheet" placeholder="留空＝N2q0ASA（修改意见）">
+              </div>
+            </div>
+            <div class="field row">
+              <div>
+                <div class="label">部门 ID <em>可选</em></div>
+                <input class="txt" id="dtDeptId" placeholder="填了才写部门列">
+              </div>
+              <div>
+                <div class="label">版本 <em>留空自动读</em></div>
+                <input class="txt" id="dtVersion" placeholder="自动取 WorkStudio 版本">
+              </div>
+            </div>
+            <div class="field">
+              <label class="chk"><input type="checkbox" id="dtAppendEnv" checked> 在描述末尾附上系统环境</label>
+            </div>
+            <div class="field">
+              <div class="label">群机器人地址 <em>可选 · 只发消息，不 @ 收录机器人</em></div>
+              <input class="txt" id="dtWebhook" type="password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…" autocomplete="off">
+            </div>
+            <div class="actions" style="margin-top:12px">
+              <button class="btn" id="saveDt" style="height:32px;font-size:12.5px">保存</button>
+              <button class="btn" id="probeDt" style="height:32px;font-size:12.5px">测试连接</button>
+              <button class="btn" id="testNotify" style="height:32px;font-size:12.5px">测试群通知</button>
+            </div>
+            <div class="status" id="dtStatus">—</div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
+  </div>
+
+  <!-- 看反馈 -->
+  <div class="pane" id="pane-feed" style="display:none">
+    <section class="card">
+      <div class="card-h"><b>大家提的</b><span id="feedSource">—</span></div>
+      <div class="card-b" style="padding:12px 12px 14px">
+        <div class="fbar">
+          <div class="vswitch" id="feedView">
+            <button class="on" data-v="board">看板</button>
+            <button data-v="list">列表</button>
+          </div>
+          <button class="btn" id="feedRefresh">刷新</button>
+        </div>
+        <div class="chips" id="feedType">
+          <button class="chip on" data-t="all">全部</button>
+          <button class="chip" data-t="需求建议">需求建议</button>
+          <button class="chip" data-t="使用BUG">使用BUG</button>
+          <button class="chip" data-t="使用咨询">使用咨询</button>
+          <button class="chip" data-t="其他">其他</button>
+        </div>
+        <div class="fsel">
+          <select id="feedDept"><option value="all">全部部门</option></select>
+          <select id="feedStat">
+            <option value="all">全部状态</option>
+            <option value="todo">待处理</option>
+            <option value="doing">处理中</option>
+            <option value="done">已解决</option>
+          </select>
+        </div>
+        <div class="feed-meta"><span id="feedStats">—</span></div>
+        <div id="feedNote"></div>
+
+        <div class="stabs" id="stabs">
+          <button data-s="todo" class="on">待处理 <em>0</em></button>
+          <button data-s="doing">处理中 <em>0</em></button>
+          <button data-s="done">已解决 <em>0</em></button>
+        </div>
+
+        <div class="fboard on" id="feedBoard"></div>
+        <div class="flist" id="feedList"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="shot-viewer" id="shotViewer"><img id="shotViewerImg" alt="截图"></div>
+
+<script>
+(function(){
+  const PLUGIN = 'feedback-board';
+  const bridge = window.workStudio || null;
+  const TYPES = ['需求建议', '使用BUG', '使用咨询', '其他'];
+  const TAG_CLS = { '需求建议': 'req', '使用BUG': 'bug', '使用咨询': 'ask', '其他': 'other', 'BUG': 'bug', '需求': 'req' };
+  let type = '使用BUG';
+  let shots = [];
+  let shotSeq = 0;
+  let busy = false;
+  const MAX_SHOTS = 6;
+  const MAX_SHOT_BYTES = 12 * 1024 * 1024;
+
+  /* 每类反馈一套：说明条、空提示、描述模板、按钮文案，切类型时一起换 */
+  const TYPE_META = {
+    '需求建议': {
+      name: '需求建议',
+      btn: '提交需求',
+      hint: '想要什么功能？现在卡在哪个环节、期望的效果是什么？',
+      tip: '说清现在怎样、希望变成怎样，以及这事解决什么问题。',
+      tpl: '【现状】\n\n【期望】\n\n【影响 / 价值】\n',
+    },
+    '使用BUG': {
+      name: '使用BUG',
+      btn: '提交 BUG',
+      hint: '先填插件名称和版本号（右侧插件列表可查），再写做了什么、期望什么、实际发生了什么。',
+      tip: '写清插件名称/版本、做了什么、期望什么、实际发生了什么；能复现就分步列出。',
+      tpl: '【插件】名称 + 版本号（在右侧插件列表查看）\n\n【复现步骤】\n1. \n2. \n\n【期望结果】\n\n【实际结果】\n',
+    },
+    '使用咨询': {
+      name: '使用咨询',
+      btn: '提交咨询',
+      hint: '你卡在哪一步、想确认什么？贴张截图更快定位。',
+      tip: '说明卡在哪一步、已经试过什么，方便直接给答案。',
+      tpl: '【想确认】\n\n【已试过】\n',
+    },
+    '其他': {
+      name: '其他',
+      btn: '提交反馈',
+      hint: '想到什么写什么，都行。',
+      tip: '想到什么写什么，我们照单全收。',
+      tpl: '',
+    },
+  };
+  const SUBMIT_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2L7 9" stroke-linecap="round"/><path d="M14 2l-4.2 12L7 9 2 6.2 14 2z" stroke-linejoin="round"/></svg>';
+  let filling = false;    // 正在往描述框里塞模板（别当成用户输入）
+  let usingTpl = false;   // 描述框里还是我们塞的模板，没被改过
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function toast(msg, isErr){
+    const el = $('#toast');
+    el.textContent = msg;
+    el.className = 'toast on' + (isErr ? ' err' : '');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = 'toast'; }, 2200);
+  }
+
+  async function call(action, input){
+    if (!bridge) return { ok: false, error: { code: 'unknown', message: 'not in workstudio' } };
+    const r = await bridge.command(PLUGIN, PLUGIN, action, input || {});
+    return r;
+  }
+
+  /* ---------- 环境信息 ---------- */
+  function platformName(){
+    const ua = navigator.userAgent;
+    if (/Mac/i.test(ua)) return 'macOS';
+    if (/Win/i.test(ua)) return 'Windows';
+    if (/Linux/i.test(ua)) return 'Linux';
+    return '本机';
+  }
+
+  let systemLabel = '';
+
+  function syncEnv(){
+    const el = $('#envLine');
+    if (!el) return;
+    const os = systemLabel || platformName();
+    el.textContent = os;
+    $('#envState').textContent = bridge ? '· 已连接' : '· 预览模式';
+    el.title = bridge ? '系统版本会自动附在每条反馈里' : '';
+    if (!bridge) $('#banner').classList.add('on');
+  }
+
+  /* ---------- 类型 ---------- */
+  $('#seg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.type === type) return;
+    type = b.dataset.type;
+    syncSeg(true);
+  });
+
+  function typeMeta(){
+    return TYPE_META[type] || TYPE_META['其他'];
+  }
+
+  function syncSubmitLabel(){
+    const b = $('#submit');
+    if (!b || b.disabled) return;
+    b.innerHTML = SUBMIT_ICON + ' ' + typeMeta().btn;
+  }
+
+  function syncSeg(focus){
+    [...$('#seg').children].forEach((x) => x.classList.toggle('on', x.dataset.type === type));
+    const m = typeMeta();
+
+    // 说明条整条换：色点、类型名、那句话
+    $('#typeTip').dataset.t = type;
+    $('#typeTipName').textContent = m.name;
+    $('#typeTipText').textContent = m.tip;
+    // 描述框占位统一使用通用提示，不随类型切换。
+    // 按钮文案跟着走：提交需求 / 提交 BUG / 提交咨询 / 提交反馈
+    syncSubmitLabel();
+
+    // 用户主动切类型、且描述框是空的（或还留着上个模板），才塞这一类骨架；
+    // 首次进入页面不塞，避免一打开就有一堆模板字
+    const el = $('#text');
+    if (focus && (!el.value.trim() || usingTpl)){
+      const tpl = m.tpl || '';
+      filling = true;
+      el.value = tpl;
+      el.dispatchEvent(new Event('input'));
+      filling = false;
+      usingTpl = Boolean(tpl);
+      if (tpl){
+        el.focus();
+        el.setSelectionRange(tpl.length, tpl.length);
+      }
+    }
+  }
+
+  /* ---------- 字数 ---------- */
+  $('#text').addEventListener('input', (e) => {
+    $('#cnt').textContent = e.target.value.length;
+    // 用户自己改过，就不再算「模板」了，切类型时别覆盖他的字
+    if (!filling) usingTpl = false;
+  });
+
+  /* ---------- 截图（多张） ---------- */
+  function shotNames(){
+    return shots.map((s) => s.file.name).join('、');
+  }
+
+  function renderShots(){
+    const grid = $('#shotGrid');
+    grid.innerHTML = shots.map((s) => `
+      <div class="shot-thumb" data-id="${s.id}">
+        <img src="${s.url}" alt="">
+        <button class="x" data-del="${s.id}" title="移除">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke-linecap="round"/></svg>
+        </button>
+        <span class="nm">${esc(s.file.name)}</span>
+      </div>`).join('');
+
+    const full = shots.length >= MAX_SHOTS;
+    $('#shotCnt').textContent = shots.length ? `已选 ${shots.length} / ${MAX_SHOTS}` : '';
+    $('#shotZone').classList.toggle('full', full);
+    $('#shotTip').textContent = full
+      ? `最多 ${MAX_SHOTS} 张，删一张再加`
+      : (shots.length ? '继续添加：点击选择，或直接粘贴 / 拖入' : '点击选择图片，或直接粘贴 / 拖入');
+  }
+
+  function addShots(fileList){
+    const incoming = [...(fileList || [])];
+    if (!incoming.length) return;
+    let added = 0;
+    let skipped = 0;
+    for (const file of incoming){
+      if (shots.length >= MAX_SHOTS) { skipped++; continue; }
+      if (!/^image\//.test(file.type)) { skipped++; continue; }
+      if (file.size > MAX_SHOT_BYTES) { toast(`${file.name || '图片'} 超过 12MB，已跳过`, true); skipped++; continue; }
+      // 同一张图重复粘贴时不再加一遍
+      if (shots.some((s) => s.file.name === file.name && s.file.size === file.size)) { skipped++; continue; }
+      shots.push({ id: ++shotSeq, file, url: URL.createObjectURL(file), size: file.size, token: '' });
+      added++;
+    }
+    renderShots();
+    if (added && skipped) toast(`加了 ${added} 张，${skipped} 张被跳过`);
+    else if (added > 1) toast(`已添加 ${added} 张截图`);
+    else if (!added && skipped) toast(skipped === 1 && shots.length >= MAX_SHOTS ? `最多 ${MAX_SHOTS} 张` : '没有可添加的图片', true);
+  }
+
+  function removeShot(id){
+    const i = shots.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    URL.revokeObjectURL(shots[i].url);
+    shots.splice(i, 1);
+    renderShots();
+  }
+
+  function clearShots(){
+    shots.forEach((s) => URL.revokeObjectURL(s.url));
+    shots = [];
+    renderShots();
+  }
+
+  $('#shotGrid').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del){ e.stopPropagation(); removeShot(Number(del.dataset.del)); return; }
+    const thumb = e.target.closest('.shot-thumb');
+    if (!thumb) return;
+    const s = shots.find((x) => x.id === Number(thumb.dataset.id));
+    if (!s) return;
+    $('#shotViewerImg').src = s.url;
+    $('#shotViewer').classList.add('on');
+  });
+
+  $('#shotViewer').addEventListener('click', () => {
+    $('#shotViewer').classList.remove('on');
+    $('#shotViewerImg').removeAttribute('src');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#shotViewer').classList.contains('on')){
+      $('#shotViewer').classList.remove('on');
+      $('#shotViewerImg').removeAttribute('src');
+    }
+  });
+
+  $('#shotZone').addEventListener('click', () => {
+    if (shots.length >= MAX_SHOTS) return toast(`最多 ${MAX_SHOTS} 张`, true);
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.onchange = () => addShots(input.files);
+    input.click();
+  });
+
+  /* 拖进来也能加，直接扔到虚线框上 */
+  ['dragenter', 'dragover'].forEach((t) => {
+    $('#shotZone').addEventListener(t, (e) => {
+      e.preventDefault();
+      $('#shotZone').classList.add('drag');
+    });
+  });
+  ['dragleave', 'drop'].forEach((t) => {
+    $('#shotZone').addEventListener(t, (e) => {
+      e.preventDefault();
+      $('#shotZone').classList.remove('drag');
+    });
+  });
+  $('#shotZone').addEventListener('drop', (e) => {
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (files && files.length) addShots(files);
+  });
+
+  document.addEventListener('paste', (e) => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    const files = [];
+    for (const it of items){
+      if (it.type && it.type.indexOf('image/') === 0){
+        const f = it.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (!files.length) return;
+    // 一次粘贴里有多张就全收下
+    e.preventDefault();
+    // 剪贴板里的图没有文件名，补一个，不然缩略图底下是一片空白
+    const stamped = files.map((f, i) => {
+      if (f.name) return f;
+      const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      return new File([f], `粘贴图-${new Date().toISOString().slice(5, 19).replace(/[-:T]/g, '')}${files.length > 1 ? '-' + (i + 1) : ''}.${ext}`, { type: f.type });
+    });
+    addShots(stamped);
+  });
+
+  /* ---------- 提交 ---------- */
+  function fileToBase64(file){
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : '');
+      };
+      reader.onerror = () => reject(reader.error || new Error('读取图片失败'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function submit(){
+    if (busy) return;
+    const text = $('#text').value.trim();
+    if (!text) { $('#text').focus(); return toast('先写点内容', true); }
+    if (text.length > 4000) return toast('内容超过 4000 字', true);
+
+    busy = true;
+    $('#submit').disabled = true;
+    const label = $('#submit').innerHTML;
+    $('#submit').textContent = '提交中…';
+
+    try {
+      if (!bridge){
+        // 预览模式：复制成一行表格文本，方便贴进清单
+        const line = [type, text.replace(/\s+/g, ' '), new Date().toISOString().slice(0, 19).replace('T', ' '), $('#name').value.trim(), $('#dept').value.trim()].join('\t');
+        await navigator.clipboard.writeText(line).catch(() => {});
+        toast('已复制，可粘贴到表格');
+        $('#formState').textContent = '已复制';
+        return;
+      }
+
+      // 有磁盘路径的走宿主 fileToken；剪贴板图片没有路径，转成 base64 交给引擎落盘
+      const tokens = [];
+      const savedShots = [];
+      let failedShots = 0;
+      for (const s of shots){
+        try {
+          if (s.saved){ savedShots.push(s.saved); continue; }
+          const path = bridge.localPathOf ? bridge.localPathOf(s.file) : '';
+          if (!path){
+            const data = await fileToBase64(s.file);
+            const saved = await call('saveShot', { name: s.file.name, mime: s.file.type, data });
+            s.saved = saved && saved.ok && saved.data && saved.data.name ? saved.data.name : '';
+            if (s.saved) savedShots.push(s.saved);
+            else failedShots++;
+            continue;
+          }
+          if (!s.token){
+            const t = await bridge.fileToken(s.file);
+            s.token = t && t.token ? t.token : '';
+          }
+          if (s.token) tokens.push(s.token);
+          else failedShots++;
+        } catch (error) {
+          failedShots++;
+          console.warn('截图处理失败', error);
+        }
+      }
+      if (failedShots) toast(`${failedShots} 张截图没保存成功，这次先提交其余内容`, true);
+
+      const res = await call('submit', {
+        type,
+        text,
+        name: $('#name').value.trim(),
+        dept: $('#dept').value.trim(),
+        ...(tokens.length ? { shots: JSON.stringify(tokens) } : {}),
+        ...(savedShots.length ? { savedShots: JSON.stringify(savedShots) } : {}),
+      });
+
+      if (!res.ok){
+        toast((res.error && res.error.message) || '提交失败', true);
+        return;
+      }
+
+      const d = res.data || {};
+      $('#doneId').textContent = d.id || '';
+      const notes = [];
+      if (d.uploaded) notes.push('已提交到「反馈群问题记录清单」');
+      else notes.push('已保存到本机收件箱');
+      const shotN = Number(d.shots) || (d.shot ? 1 : 0);
+      if (shotN > 1) notes.push(`含 ${shotN} 张截图`);
+      else if (shotN === 1) notes.push('含截图');
+      const dt = d.dingtalk || {};
+      if (!d.uploaded) {
+        if (dt.written) notes.push('已进钉钉表格');
+        else if (dt.note && dt.note !== '未配置钉钉表格') notes.push('钉钉表格未写入：' + dt.note);
+        const nt = d.notify || {};
+        if (nt.sent) notes.push('群里已通知');
+        else if (nt.note && nt.note !== '未配置群通知' && nt.note !== '表格未写入，未发群通知') notes.push(nt.note);
+        if (d.uploadNote) notes.push(d.uploadNote);
+      }
+      $('#doneNote').textContent = notes.join(' · ');
+      $('#done').classList.add('on');
+      $('#formState').textContent = '已提交';
+
+      $('#text').value = '';
+      $('#cnt').textContent = '0';
+      usingTpl = false;
+      clearShots();
+      await loadHistory();
+      await loadState();
+      FEED = null; // 下次进「看反馈」重新拉，保证刚提交的立刻能看到
+      toast('提交成功');
+    } catch (err){
+      toast(String(err && err.message ? err.message : err), true);
+    } finally {
+      busy = false;
+      $('#submit').disabled = false;
+      $('#submit').innerHTML = label;
+    }
+  }
+
+  $('#submit').addEventListener('click', submit);
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit();
+  });
+
+  /* ---------- 历史 ---------- */
+  async function loadHistory(){
+    const box = $('#hist');
+    if (!bridge){
+      box.innerHTML = '<div class="empty">预览模式下不读取收件箱<br><span style="color:#A8B0BE">在 WorkStudio 里打开可查看已提交记录</span></div>';
+      $('#histCount').textContent = '—';
+      return;
+    }
+    const res = await call('list', { limit: 30 });
+    if (!res.ok){
+      box.innerHTML = '<div class="empty">读取失败：' + esc(res.error && res.error.message) + '</div>';
+      return;
+    }
+    const items = (res.data && res.data.items) || [];
+    const total = res.data ? res.data.total : items.length;
+    $('#histCount').textContent = total ? total + ' 条' : '—';
+    if (!items.length){
+      box.innerHTML = '<div class="empty">还没有提交过反馈</div>';
+      return;
+    }
+    box.innerHTML = items.map((it) => {
+      const n = (it.shots || []).length || (it.shot ? 1 : 0);
+      return `
+      <div class="item" data-id="${esc(it.id)}">
+        <div class="item-top">
+          <span class="tag ${TAG_CLS[it.type] || 'other'}">${esc(it.type)}</span>
+          ${n ? `<span class="tag other">${n > 1 ? '含 ' + n + ' 图' : '含截图'}</span>` : ''}
+          ${it.uploaded ? '<span class="tag other">已上报</span>' : ''}
+          ${it.dt && it.dt.written ? '<span class="tag ask">已入库</span>' : ''}
+          <time>${esc((it.at || '').slice(5, 16))}</time>
+        </div>
+        <p>${esc(it.text)}</p>
+        <div class="item-foot">
+          <span>${esc(it.id)}</span>
+          ${it.name ? '<span class="dot"></span><span>' + esc(it.name) + '</span>' : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    box.querySelectorAll('.item').forEach(el => {
+      el.addEventListener('click', () => el.classList.toggle('open'));
+    });
+  }
+
+  /* ---------- 状态 ---------- */
+  async function loadState(){
+    if (!bridge) return;
+    const res = await call('state', {});
+    if (!res.ok) return;
+    const s = res.data || {};
+    if (s.env && s.env.label){ systemLabel = s.env.label; syncEnv(); }
+    if (s.endpoint) $('#endpoint').value = s.endpoint;
+    if (s.asrEndpoint) $('#asrEndpoint').value = s.asrEndpoint;
+    if (s.asrModel) $('#asrModel').value = s.asrModel;
+
+    const profile = s.profile || {};
+    if (profile.name) $('#profileName').value = profile.name;
+    if (profile.dept) $('#profileDept').value = profile.dept;
+    // 表单里没填过就不覆盖用户正在输入的内容
+    if (profile.name && !$('#name').value) $('#name').value = profile.name;
+    if (profile.dept && !$('#dept').value) $('#dept').value = profile.dept;
+    asrReady = Boolean(s.asrEndpoint);
+    $('#cfgStatus').innerHTML =
+      `收件箱 <b>${s.total || 0}</b> 条 · 含截图 <b>${s.shotCount || 0}</b> · 收集接口 <b>${s.endpoint ? '已配置' : '未配置'}</b>` +
+      ` · 语音识别 <b>${s.asrEndpoint ? '已配置' : '未配置'}</b>` +
+      ((s.profile && s.profile.name) ? ` · 已记住 <b>${esc(s.profile.name)}</b>` : '');
+
+    /* 钉钉表格 */
+    const dt = s.dingtalk || {};
+    if (dt.baseId) $('#dtBaseId').value = dt.baseId;
+    if (dt.sheet) $('#dtSheet').value = dt.sheet;
+    if (dt.operatorId) $('#dtOperatorId').value = dt.operatorId;
+    if (dt.deptId) $('#dtDeptId').value = dt.deptId;
+    if (dt.version) $('#dtVersion').value = dt.version;
+    $('#dtVersion').placeholder = s.pluginVersion
+      ? `默认 · 插件 ${s.pluginVersion}`
+      : '默认使用插件版本';
+    $('#dtAppendEnv').checked = dt.appendEnv !== false;
+    const hookEl = $('#dtWebhook');
+    if (hookEl) hookEl.placeholder = dt.hasWebhook ? '已保存，留空不修改' : 'https://oapi.dingtalk.com/robot/send?access_token=…';
+    $('#dtAppKey').placeholder = dt.hasAppKey ? '已保存，留空不修改' : 'dingxxxxxxxx';
+    $('#dtAppSecret').placeholder = dt.hasAppSecret ? '已保存，留空不修改' : '应用凭证里的 AppSecret';
+    const dtEl = $('#dtStatus');
+    dtEl.className = 'status' + (dt.enabled ? ' ok' : '');
+    dtEl.innerHTML =
+      `写入 <b>${dt.enabled ? '已启用' : '未启用'}</b>` +
+      ` · 已写入 <b>${dt.written || 0}</b> 条` +
+      ` · 群通知 <b>${dt.hasWebhook ? `已开启（${dt.notified || 0} 条）` : '未开启'}</b>` +
+      (dt.lastNote ? ` · 最近一次：<b>${esc(dt.lastNote)}</b>` : '') +
+      (dt.lastNotifyNote ? ` · 通知：<b>${esc(dt.lastNotifyNote)}</b>` : '');
+
+    $('#envLine').title = s.env
+      ? `${s.env.label}（${s.env.arch}）· Electron ${s.env.runtime?.electron || '-'} · Node ${s.env.runtime?.node || '-'}`
+      : '';
+  }
+
+  $('#saveCfg').addEventListener('click', async () => {
+    const endpoint = $('#endpoint').value.trim();
+    const token = $('#token').value.trim();
+    const asrEndpoint = $('#asrEndpoint').value.trim();
+    const asrModel = $('#asrModel').value.trim();
+    const asrToken = $('#asrToken').value.trim();
+    const profileName = $('#profileName').value.trim();
+    const profileDept = $('#profileDept').value.trim();
+    const res = await call('configure', {
+      endpoint,
+      asrEndpoint,
+      asrModel,
+      profileName,
+      profileDept,
+      ...(token ? { token } : {}),
+      ...(asrToken ? { asrToken } : {}),
+    });
+    if (!res.ok) return toast((res.error && res.error.message) || '保存失败', true);
+    $('#token').value = '';
+    $('#asrToken').value = '';
+    // 默认身份保存后立即同步到表单，不必刷新页面再等一轮
+    $('#name').value = profileName;
+    $('#dept').value = profileDept;
+    toast('设置已保存');
+    loadState();
+  });
+
+  /* ---------- 钉钉表格 ---------- */
+  $('#saveDt').addEventListener('click', async () => {
+    if (!bridge) return toast('预览模式下不可保存', true);
+    const appKey = $('#dtAppKey').value.trim();
+    const appSecret = $('#dtAppSecret').value.trim();
+    const webhook = $('#dtWebhook').value.trim();
+    const res = await call('configure', {
+      dtBaseId: $('#dtBaseId').value.trim(),
+      dtSheet: $('#dtSheet').value.trim(),
+      dtOperatorId: $('#dtOperatorId').value.trim(),
+      dtDeptId: $('#dtDeptId').value.trim(),
+      dtVersion: $('#dtVersion').value.trim(),
+      dtAppendEnv: $('#dtAppendEnv').checked,
+      ...(appKey ? { dtAppKey: appKey } : {}),
+      ...(appSecret ? { dtAppSecret: appSecret } : {}),
+      ...(webhook ? { dtWebhook: webhook } : {}),
+    });
+    if (!res.ok) return toast((res.error && res.error.message) || '保存失败', true);
+    $('#dtAppKey').value = '';
+    $('#dtAppSecret').value = '';
+    $('#dtWebhook').value = '';
+    toast('钉钉表格配置已保存');
+    loadState();
+  });
+
+  $('#probeDt').addEventListener('click', async () => {
+    if (!bridge) return toast('预览模式下不可测试', true);
+    const btn = $('#probeDt');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '测试中…';
+    try {
+      const res = await call('probe', {});
+      const d = (res.ok && res.data) || (res.error ? { ok: false, message: res.error.message } : {});
+      const el = $('#dtStatus');
+      el.className = 'status ' + (d.ok ? 'ok' : 'err');
+      el.textContent = d.message || '没有返回结果';
+      toast(d.ok ? '连接正常' : (d.message || '连接失败'), !d.ok);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
+  $('#testNotify').addEventListener('click', async () => {
+    if (!bridge) return toast('预览模式下不可测试', true);
+    const btn = $('#testNotify');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '发送中…';
+    try {
+      const res = await call('notifyTest', {});
+      const d = (res.ok && res.data) || (res.error ? { sent: false, note: res.error.message } : {});
+      const el = $('#dtStatus');
+      el.className = 'status ' + (d.sent ? 'ok' : 'err');
+      el.textContent = d.sent ? '示例通知已发到群里，看看收到没' : (d.note || '没有返回结果');
+      toast(d.sent ? '已发送' : (d.note || '发送失败'), !d.sent);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
+  /* ---------- 导出 ---------- */
+  $('#export').addEventListener('click', async () => {
+    if (!bridge) return toast('预览模式下不可导出', true);
+    const res = await call('list', { limit: 200 });
+    if (!res.ok) return toast('读取失败', true);
+    const items = ((res.data && res.data.items) || []).slice().reverse();
+    if (!items.length) return toast('没有可导出的记录', true);
+
+    const head = ['编号', '类型', '描述', '时间', '汇报人', '部门', '系统', '截图', '已上报', '已入库'];
+    const cell = (v) => {
+      const s = String(v == null ? '' : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const lines = [head.join(',')].concat(items.map(it => [
+      it.id, it.type, it.text, it.at, it.name || '', it.dept || '', it.system || '', it.shot || '', it.uploaded ? '是' : '否',
+      it.dt && it.dt.written ? '是' : '否',
+    ].map(cell).join(',')));
+
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `feedback-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 800);
+    toast(`已导出 ${items.length} 条`);
+  });
+
+  $('#refresh').addEventListener('click', () => {
+    loadHistory();
+    loadState();
+    toast('已刷新');
+  });
+
+  /* ---------- 语音输入 ---------- */
+  let asrReady = false;
+  let recorder = null;
+  let recChunks = [];
+  let voiceStart = 0;
+  let voiceTimer = null;
+  let voiceBusy = false;
+  let recognizer = null;
+
+  function setMic(mode){
+    const b = $('#mic');
+    b.classList.toggle('rec', mode === 'rec');
+    b.disabled = mode === 'busy';
+    $('#micLabel').textContent = mode === 'rec' ? '停止' : mode === 'busy' ? '识别中' : '语音';
+    b.title = mode === 'rec' ? '点击停止' : '语音输入';
+  }
+
+  function appendText(t){
+    if (!t) return;
+    const el = $('#text');
+    const cur = el.value;
+    const sep = cur && !/[\s\n]$/.test(cur) ? ' ' : '';
+    el.value = cur + sep + t;
+    el.dispatchEvent(new Event('input'));
+  }
+
+  function tick(){
+    const sec = Math.floor((Date.now() - voiceStart) / 1000);
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    $('#voiceHint').textContent = '录音中 ' + m + ':' + s + ' · 再点一次结束';
+  }
+
+  function stopTick(){
+    clearInterval(voiceTimer);
+    voiceTimer = null;
+    $('#voiceHint').classList.remove('on');
+    $('#voiceHint').textContent = '';
+  }
+
+  function blobToBase64(blob){
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+      fr.onerror = () => reject(new Error('读取录音失败'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  async function transcribeBlob(blob){
+    voiceBusy = true;
+    setMic('busy');
+    $('#voiceHint').classList.add('on');
+    $('#voiceHint').textContent = '正在识别…';
+    try {
+      const audio = await blobToBase64(blob);
+      const res = await call('transcribe', { audio, mime: blob.type || 'audio/webm', lang: 'zh-CN' });
+      if (!res.ok) throw new Error((res.error && res.error.message) || '识别失败');
+      const text = ((res.data && res.data.text) || '').trim();
+      if (!text) throw new Error('没听清，再试一次');
+      appendText(text);
+      toast('已转成文字');
+    } catch (err){
+      toast(String(err && err.message ? err.message : err), true);
+    } finally {
+      voiceBusy = false;
+      setMic('idle');
+      stopTick();
+    }
+  }
+
+  async function startRecording(){
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('当前环境不支持录音', true);
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { return toast('没有麦克风权限', true); }
+
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+      .find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    recChunks = [];
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
+      if (blob.size < 1200) { setMic('idle'); stopTick(); return toast('录音太短', true); }
+      transcribeBlob(blob);
+    };
+    recorder.start();
+    voiceStart = Date.now();
+    setMic('rec');
+    $('#voiceHint').classList.add('on');
+    tick();
+    voiceTimer = setInterval(tick, 500);
+  }
+
+  function startDictation(){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognizer = new SR();
+    recognizer.lang = 'zh-CN';
+    recognizer.continuous = true;
+    recognizer.interimResults = true;
+    recognizer.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++){
+        const r = e.results[i];
+        if (r.isFinal) appendText(String(r[0].transcript || '').trim());
+        else interim += r[0].transcript;
+      }
+      $('#voiceHint').textContent = interim ? '…' + interim : '正在听…';
+    };
+    recognizer.onerror = (e) => {
+      stopDictation(true);
+      if (e.error === 'not-allowed') toast('麦克风未授权', true);
+      else { toast('内置语音不可用，请配置识别接口', true); $('#adv').open = true; }
+    };
+    recognizer.onend = () => stopDictation(false);
+    recognizer.start();
+    setMic('rec');
+    $('#voiceHint').classList.add('on');
+    $('#voiceHint').textContent = '正在听…';
+  }
+
+  function stopDictation(silent){
+    if (recognizer){
+      try { recognizer.stop(); } catch (e) {}
+      recognizer = null;
+    }
+    if (!silent) setMic('idle');
+    $('#voiceHint').classList.remove('on');
+  }
+
+  $('#mic').addEventListener('click', () => {
+    if (voiceBusy) return;
+    if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+    if (recognizer) { stopDictation(false); return; }
+
+    if (asrReady) startRecording();
+    else if (window.SpeechRecognition || window.webkitSpeechRecognition) startDictation();
+    else { toast('先配置语音识别接口', true); $('#adv').open = true; }
+  });
+
+  /* ---------- 看反馈 ---------- */
+  const STATUS = {
+    todo:  { label: '待处理', dot: '#8A93A1' },
+    doing: { label: '处理中', dot: '#E0A33A' },
+    done:  { label: '已解决', dot: '#2FBF8F' },
+  };
+  const STATUS_ORDER = ['todo', 'doing', 'done'];
+  /* 优先级是推断出来的，只用于排序和配色，不落库 */
+  const RISK = [
+    [/(崩溃|丢失|强制退出|无法打开|无法进入|无法发起|权限错误|安装失败)/, 'P0'],
+    [/(无法|失败|报错|错误|不能)/, 'P1'],
+    [/(不方便|建议|希望|支持|优化)/, 'P2'],
+  ];
+
+  let FEED = null;
+  let feedType = 'all';
+  let feedDept = 'all';
+  let feedStatSel = 'all';
+  let feedView = 'board';
+  let feedCol = 'todo';
+  let feedBusy = false;
+  let dragKey = '';
+
+  function shortType(t){
+    if (t === '使用BUG') return 'BUG';
+    if (t === '需求建议') return '需求';
+    if (t === '使用咨询') return '咨询';
+    return t || '其他';
+  }
+
+  function guessPrio(it){
+    const t = String(it.text || '');
+    for (const [re, p] of RISK) if (re.test(t)) return p;
+    return it.type === '需求建议' ? 'P2' : 'P3';
+  }
+
+  function switchTab(v){
+    [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.tab === v));
+    $('#pane-write').classList.toggle('on', v === 'write');
+    $('#pane-feed').classList.toggle('on', v === 'feed');
+    if (v === 'feed' && !FEED) loadFeed();
+  }
+
+  $('#tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (b) switchTab(b.dataset.tab);
+  });
+
+  $('#feedType').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    feedType = b.dataset.t;
+    [...$('#feedType').children].forEach(x => x.classList.toggle('on', x === b));
+    renderFeed();
+  });
+
+  $('#feedDept').addEventListener('change', (e) => { feedDept = e.target.value; renderFeed(); });
+  $('#feedStat').addEventListener('change', (e) => { feedStatSel = e.target.value; renderFeed(); });
+
+  $('#feedView').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    feedView = b.dataset.v;
+    [...$('#feedView').children].forEach(x => x.classList.toggle('on', x === b));
+    $('#feedBoard').classList.toggle('on', feedView === 'board');
+    $('#feedList').classList.toggle('on', feedView === 'list');
+    $('#stabs').style.display = feedView === 'list' ? 'none' : '';
+  });
+
+  $('#stabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    feedCol = b.dataset.s;
+    [...$('#stabs').children].forEach(x => x.classList.toggle('on', x === b));
+    ['todo', 'doing', 'done'].forEach(s => {
+      const col = document.querySelector('.fcol[data-status="' + s + '"]');
+      if (col) col.classList.toggle('on', s === feedCol);
+    });
+  });
+
+  $('#feedRefresh').addEventListener('click', () => loadFeed(true));
+
+  async function loadFeed(force){
+    if (feedBusy) return;
+    if (!bridge){
+      $('#feedStats').textContent = '预览模式';
+      $('#feedBoard').innerHTML = '<div class="empty">预览模式下不读取反馈<br><span style="color:#A8B0BE">在 WorkStudio 里打开可看全员反馈</span></div>';
+      return;
+    }
+    feedBusy = true;
+    $('#feedRefresh').textContent = '读取中';
+    const res = await call('feed', { limit: 300, refresh: Boolean(force) });
+    feedBusy = false;
+    $('#feedRefresh').textContent = '刷新';
+    if (!res.ok){
+      $('#feedBoard').innerHTML = '<div class="empty">读取失败：' + esc(res.error && res.error.message) + '</div>';
+      return;
+    }
+    FEED = res.data || { items: [] };
+    renderFeed();
+  }
+
+  function fmtTime(ts, at){
+    if (ts){
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+    return String(at || '').slice(5, 16);
+  }
+
+  function feedFiltered(){
+    const all = (FEED && FEED.items) || [];
+    return all.filter(it =>
+      (feedType === 'all' || it.type === feedType) &&
+      (feedDept === 'all' || it.deptShort === feedDept) &&
+      (feedStatSel === 'all' || it.status === feedStatSel)
+    );
+  }
+
+  function cardHTML(it){
+    const cls = TAG_CLS[it.type] || 'other';
+    const p = guessPrio(it);
+    const shots = it.shots || [];
+    return `
+    <article class="fcard" draggable="true" data-key="${esc(it.key)}">
+      <div class="fc-top">
+        <span class="tag ${cls}">${esc(shortType(it.type))}</span>
+        <span class="pchip ${p.toLowerCase()}">${p}</span>
+        <span class="fc-id" title="${esc(it.id || '')}">${esc(it.code || it.id)}</span>
+      </div>
+      <p class="fc-desc">${esc(it.text)}</p>
+      <div class="fc-foot">
+        <span class="av">${esc((it.name || '?').slice(0, 1))}</span>
+        <span class="who">${esc(it.name || '匿名')}</span>
+        <span class="dot"></span>
+        <span class="who">${esc(it.deptShort || '-')}</span>
+        <time>${esc(fmtTime(it.ts, it.at))}</time>
+      </div>
+      <div class="fc-extra">
+        ${it.env ? `<div><b>环境</b> ${esc(it.env)}</div>` : ''}
+        ${it.dept ? `<div><b>部门</b> ${esc(it.dept)}</div>` : ''}
+        ${it.at ? `<div><b>时间</b> ${esc(it.at)}</div>` : ''}
+        ${shots.length ? `<div><b>附件</b> ${esc(shots.map(s => s.name).join('、'))}</div>` : ''}
+        ${FEED && FEED.baseId ? `<div><a href="https://alidocs.dingtalk.com/i/nodes/${esc(FEED.baseId)}?sheetId=N2q0ASA&viewId=vOcZWkR" target="_blank" rel="noreferrer">在钉钉 AI 表格里查看 →</a></div>` : ''}
+        <div class="stbtns" data-key="${esc(it.key)}">
+          ${STATUS_ORDER.map(s => `<button data-s="${s}" class="${it.status === s ? 'on' : ''}">${STATUS[s].label}</button>`).join('')}
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderBoard(list){
+    const by = { todo: [], doing: [], done: [] };
+    list.forEach(it => (by[it.status] || by.todo).push(it));
+    STATUS_ORDER.forEach(s => by[s].sort((x, y) => (y.ts || 0) - (x.ts || 0)));
+
+    $('#stabs').innerHTML = STATUS_ORDER.map(s =>
+      `<button data-s="${s}" class="${feedCol === s ? 'on' : ''}">${STATUS[s].label} <em>${by[s].length}</em></button>`
+    ).join('');
+
+    $('#feedBoard').innerHTML = STATUS_ORDER.map(s => `
+      <div class="fcol ${feedCol === s ? 'on' : ''}" data-status="${s}">
+        <div class="fcol-h">
+          <span class="d" style="background:${STATUS[s].dot}"></span>${STATUS[s].label}
+          <span class="n">${by[s].length}</span>
+        </div>
+        <div class="fcol-b" data-status="${s}">
+          ${by[s].length ? by[s].map(cardHTML).join('')
+            : '<div class="empty" style="padding:16px 6px;font-size:11px;line-height:1.6">' + (list.length ? '没有符合条件的条目' : '还没有反馈') + '</div>'}
+        </div>
+      </div>`).join('');
+
+    bindBoard();
+  }
+
+  function bindBoard(){
+    $('#feedBoard').querySelectorAll('.fcard').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.stbtns')) return;
+        el.classList.toggle('open');
+      });
+      el.addEventListener('dragstart', (e) => {
+        dragKey = el.dataset.key;
+        el.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', dragKey); } catch (err) {}
+      });
+      el.addEventListener('dragend', () => {
+        el.classList.remove('dragging');
+        $('#feedBoard').querySelectorAll('.fcol-b.over').forEach(c => c.classList.remove('over'));
+      });
+    });
+
+    $('#feedBoard').querySelectorAll('.stbtns').forEach(box => {
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        e.stopPropagation();
+        setStatus(box.dataset.key, b.dataset.s);
+      });
+    });
+
+    $('#feedBoard').querySelectorAll('.fcol-b').forEach(col => {
+      col.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        col.classList.add('over');
+      });
+      col.addEventListener('dragleave', (e) => {
+        if (!col.contains(e.relatedTarget)) col.classList.remove('over');
+      });
+      col.addEventListener('drop', (e) => {
+        e.preventDefault();
+        col.classList.remove('over');
+        const key = dragKey || e.dataTransfer.getData('text/plain');
+        if (key) setStatus(key, col.dataset.status);
+      });
+    });
+  }
+
+  function renderList(list){
+    if (!list.length){
+      $('#feedList').innerHTML = '<div class="empty">' + (FEED && (FEED.items || []).length ? '没有符合条件的条目' : '还没有反馈') + '</div>';
+      return;
+    }
+    $('#feedList').innerHTML = list.map(it => {
+      const cls = TAG_CLS[it.type] || 'other';
+      return `
+      <div class="lrow" data-key="${esc(it.key)}">
+        <span class="tag ${cls}">${esc(shortType(it.type))}</span>
+        <div class="lmain">
+          <p>${esc(it.text)}</p>
+          <div class="lsub">
+            <span class="who">${esc(it.name || '匿名')} · ${esc(it.deptShort || '-')}</span>
+            <span class="dot"></span>
+            <span>${esc(fmtTime(it.ts, it.at))}</span>
+            ${it.code ? `<span class="lcode">${esc(it.code)}</span>` : ''}
+          </div>
+        </div>
+        <span class="lst st-${esc(it.status)}">${STATUS[it.status] ? STATUS[it.status].label : '待处理'}</span>
+      </div>`;
+    }).join('');
+
+    $('#feedList').querySelectorAll('.lrow').forEach(el => {
+      el.addEventListener('click', () => el.classList.toggle('open'));
+    });
+  }
+
+  function renderFeed(){
+    if (!FEED) return;
+    const all = FEED.items || [];
+    const list = feedFiltered();
+    const week = Date.now() - 7 * 86400000;
+    const recent = all.filter(it => it.ts && it.ts >= week).length;
+
+    const depts = [...new Set(all.map(it => it.deptShort).filter(Boolean))].sort();
+    const sel = $('#feedDept');
+    if (sel.options.length - 1 !== depts.length){
+      sel.innerHTML = '<option value="all">全部部门</option>' +
+        depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+      sel.value = depts.includes(feedDept) ? feedDept : 'all';
+      feedDept = sel.value;
+    }
+
+    $('#tabCount').textContent = all.length ? String(all.length) : '';
+    $('#feedSource').textContent =
+      FEED.source === 'collector' ? '实时 · 反馈群问题记录清单' : FEED.source === 'dingtalk' ? '实时 · 钉钉 AI 表格' : FEED.source === 'cache' ? '缓存' : '本机';
+    $('#feedStats').innerHTML = `显示 <b>${list.length}</b> / ${all.length} 条 · 近 7 天 <b>${recent}</b>`;
+    $('#feedNote').innerHTML = FEED.note ? `<div class="feed-note">${esc(FEED.note)}</div>` : '';
+
+    renderBoard(list);
+    renderList(list);
+    $('#feedBoard').classList.toggle('on', feedView === 'board');
+    $('#feedList').classList.toggle('on', feedView === 'list');
+    // 状态切换条只服务于看板；列表靠右侧状态标签看
+    $('#stabs').style.display = feedView === 'list' ? 'none' : '';
+  }
+
+  /* 表里有「处理状态」列就同步回表格，没有就只存本机 */
+  async function setStatus(key, status){
+    if (!key || !FEED) return;
+    const item = (FEED.items || []).find(x => x.key === key);
+    if (item && item.status === status) return;
+    const prev = item ? item.status : '';
+    if (item) item.status = status;
+    renderFeed();
+    if (!bridge) return;
+
+    const res = await call('setState', { key, status });
+    if (!res.ok){
+      if (item) item.status = prev;
+      renderFeed();
+      return toast((res.error && res.error.message) || '状态没存上', true);
+    }
+    const d = res.data || {};
+    if (d.note) toast(d.note);
+  }
+
+  /* ---------- 启动 ---------- */
+  syncEnv();
+  syncSeg();
+  loadHistory();
+  loadState();
+})();
+</script>
+</body>
+</html>

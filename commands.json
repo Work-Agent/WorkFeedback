@@ -1,0 +1,262 @@
+{
+  "commands": [
+    {
+      "name": "feedback-board.saveShot",
+      "summary": "把页面粘贴的图片写入插件截图目录（剪贴板图片没有磁盘路径时使用）",
+      "args": {
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.submit",
+      "summary": "提交一条需求或 BUG 反馈，写入本机收件箱并按需上报",
+      "args": {
+        "type": {
+          "enum": [
+            "需求建议",
+            "使用BUG",
+            "使用咨询",
+            "其他"
+          ],
+          "default": "使用BUG"
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "dept": {
+          "type": "string"
+        },
+        "shot": {
+          "type": "string"
+        },
+        "shots": {
+          "type": "string"
+        },
+        "savedShots": {
+          "type": "string"
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.list",
+      "summary": "按时间倒序列出本机收件箱里的反馈",
+      "args": {
+        "limit": {
+          "type": "number",
+          "default": 20
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.feed",
+      "summary": "拉取钉钉表格里所有人的反馈；未配置凭证时回落到本机收件箱",
+      "args": {
+        "limit": {
+          "type": "number",
+          "default": 200
+        },
+        "refresh": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.setState",
+      "summary": "推进一条反馈的处理状态；表里有「处理状态」列就回写表格，没有就只存本机",
+      "args": {
+        "key": {
+          "type": "string",
+          "required": true
+        },
+        "status": {
+          "enum": [
+            "todo",
+            "doing",
+            "done"
+          ],
+          "default": "todo"
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.probe",
+      "summary": "检测钉钉表格写入配置：换 token、列出目标 Base 的数据表并核对表名",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.notifyTest",
+      "summary": "往群里发一条示例通知，验证 webhook 是否通",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.transcribe",
+      "summary": "把页面录下的语音转成文字，转发到插件配置的识别接口",
+      "args": {
+        "audio": {
+          "type": "string",
+          "required": true
+        },
+        "mime": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string",
+          "default": "zh-CN"
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.configure",
+      "summary": "设置钉钉表格、收集接口与语音识别接口（凭证写入宿主密钥存储）",
+      "args": {
+        "endpoint": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "clearToken": {
+          "type": "boolean",
+          "default": false
+        },
+        "asrEndpoint": {
+          "type": "string"
+        },
+        "asrModel": {
+          "type": "string"
+        },
+        "asrToken": {
+          "type": "string"
+        },
+        "clearAsrToken": {
+          "type": "boolean",
+          "default": false
+        },
+        "profileName": {
+          "type": "string"
+        },
+        "profileDept": {
+          "type": "string"
+        },
+        "dtAppKey": {
+          "type": "string"
+        },
+        "dtAppSecret": {
+          "type": "string"
+        },
+        "clearDtSecret": {
+          "type": "boolean",
+          "default": false
+        },
+        "dtBaseId": {
+          "type": "string"
+        },
+        "dtSheet": {
+          "type": "string"
+        },
+        "dtOperatorId": {
+          "type": "string"
+        },
+        "dtDeptId": {
+          "type": "string"
+        },
+        "dtVersion": {
+          "type": "string"
+        },
+        "dtPluginName": {
+          "type": "string"
+        },
+        "dtAppendEnv": {
+          "type": "boolean",
+          "default": true
+        },
+        "dtWebhook": {
+          "type": "string"
+        },
+        "clearDtWebhook": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.state",
+      "summary": "读取收件箱状态、钉钉表格配置与本机系统版本",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    }
+  ]
+}
