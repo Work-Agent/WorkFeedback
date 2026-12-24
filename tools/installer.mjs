@@ -19,7 +19,7 @@ const id = pkg.workstudio.id;
 const version = pkg.version;
 const name = `${id}-${version}`;
 
-execFileSync(process.execPath, [join(root, 'tools/build.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [join(root, 'tools/build.mjs'), '--universal'], { stdio: 'inherit' });
 execFileSync(process.execPath, [join(root, 'tools/package.mjs')], { stdio: 'inherit' });
 
 const pluginZip = join(root, 'release', `${name}.zip`);

@@ -24,7 +24,7 @@ const stage = join(root, '..', '.bundle');
 const zipPath = join(outDir, `${id}-${version}-安装包.zip`);
 
 const pluginZip = join(outDir, `${id}-${version}.zip`);
-execFileSync(process.execPath, [join(here, 'build.mjs')], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, [join(here, 'build.mjs'), '--universal'], { cwd: root, stdio: 'inherit' });
 execFileSync(process.execPath, [join(here, 'package.mjs')], { cwd: root, stdio: 'inherit' });
 if (!existsSync(pluginZip)) throw new Error(`插件包不存在：${pluginZip}`);
 

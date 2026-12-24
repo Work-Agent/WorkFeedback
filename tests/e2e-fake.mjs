@@ -76,7 +76,7 @@ export async function runE2EFake() {
     const row = rows[0];
     const rec = records[0].fields;
     eq(rec['插件'], 'WorkStudio');
-    eq(rec['版本'], '0.1.0', '版本应使用插件自身版本，而不是依赖宿主私有版本号');
+    eq(rec['版本'], '0.3.0', '版本应使用插件自身版本，而不是依赖宿主私有版本号');
     eq(rec['类型'], row.type);
     eq(rec['反馈人'], row.name);
     ok(/^FB-\d{8}-\d{6}-[a-z0-9]{4}$/.test(rec['消息 ID']), `消息 ID 格式不对：${rec['消息 ID']}`);

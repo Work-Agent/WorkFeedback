@@ -16,10 +16,12 @@ import { definePlugin } from '@work-studio/sdk';
 import { mkdir, appendFile, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import os from 'node:os';
+import { DingTalkAuth } from './dingtalk.js';
+import { appendFeedback, FEEDBACK_TABLE } from './feedback-table.js';
 
 const PLUGIN_ID = 'feedback-board';
 /** 插件自身版本：随包发布，不依赖宿主私有版本号。 */
-const PLUGIN_VERSION = '0.1.0';
+const PLUGIN_VERSION = '0.3.0';
 /** 反馈类型：与清单里的单选选项一一对应。 */
 const TYPES = ['需求建议', '使用BUG', '使用咨询', '其他'];
 const DEFAULT_TYPE = '使用BUG';
@@ -74,10 +76,27 @@ let scope = null;
 let systemCache = null;
 /** accessToken 缓存（钉钉给 2 小时有效，提前 5 分钟换新）。 */
 let tokenCache = { key: '', token: '', exp: 0 };
+/** 本插件自己的钉钉授权客户端；与其它插件互不共享。 */
+let authClient = null;
 
 function need() {
   if (!scope) throw new Error('插件尚未激活');
   return scope;
+}
+
+function getAuth() {
+  const s = need();
+  if (!authClient) {
+    authClient = new DingTalkAuth(s.dataDir, {
+      async onIdentity(identity) {
+        const patch = {};
+        if (identity.name) patch.profileName = identity.name;
+        if (identity.dept) patch.profileDept = identity.dept;
+        if (Object.keys(patch).length) s.settings.set(patch);
+      },
+    });
+  }
+  return authClient;
 }
 
 function shotsDir() {
@@ -1016,38 +1035,76 @@ const commands = {
         uploaded: false,
       };
 
-      const sent = await upload(record, shots);
-      record.uploaded = sent.uploaded;
-
+      // 员工自己完成钉钉授权后，用插件私有的 DWS 登录态直接写统一表。
+      // 没有授权时保持旧行为（收集接口 / Notable API），便于离线与自动化测试。
+      let sent = { uploaded: false, reason: '' };
       let dt;
       let notify;
-      if (sent.uploaded && sent.collector) {
-        // 收集服务已经写入统一表（含截图），不再重复写旧的 AI 表格
-        const row = sent.collector.row ? `第 ${sent.collector.row} 行` : '';
-        dt = {
-          written: true,
-          note:
-            sent.collector.duplicate
-              ? `表中已有该记录${row}` 
-              : `已写入反馈群问题记录清单${row ? ' ' + row : ''}`,
-          row: sent.collector.row || null,
-          duplicate: Boolean(sent.collector.duplicate),
-          table: sent.collector.table || '反馈群问题记录清单',
-        };
-        notify = { sent: false, note: '由收集服务写入统一表，不重复发群通知' };
-      } else {
-        // 没有收集服务时仍保留旧的钉钉 AI 表格直写
+      let directReady = false;
+      try {
+        directReady = await getAuth().isReady();
+      } catch (error) {
+        ctx.log.warn(`检查钉钉授权失败：${msgOf(error)}`);
+      }
+
+      if (directReady) {
+        let direct;
         try {
-          dt = await dtSubmit(record, shots);
+          direct = await appendFeedback(getAuth(), FEEDBACK_TABLE, record, shots);
         } catch (error) {
-          dt = { written: false, note: msgOf(error) };
+          direct = { written: false, duplicate: false, note: msgOf(error) };
         }
-        try {
-          notify = dt.written ? await dtNotify(record, dtConfig()) : { sent: false, note: '表格未写入，未发群通知' };
-        } catch (error) {
-          notify = { sent: false, note: msgOf(error) };
+        const row = direct.row ? `第 ${direct.row} 行` : '';
+        const imageNote = direct.imageErrors
+          ? `；${direct.imageErrors} 张截图未写入${direct.imageNote ? '：' + direct.imageNote : ''}`
+          : '';
+        sent = { uploaded: Boolean(direct.written), reason: direct.written ? '' : direct.note || '钉钉授权写入失败' };
+        dt = {
+          written: Boolean(direct.written),
+          note: direct.written
+            ? direct.duplicate
+              ? `表中已有该记录${row}`
+              : `已通过钉钉授权写入${direct.table || FEEDBACK_TABLE.name}${row ? ' ' + row : ''}${imageNote}`
+            : `写入反馈表失败：${direct.note || '未知错误'}`,
+          row: direct.row || null,
+          duplicate: Boolean(direct.duplicate),
+          table: direct.table || FEEDBACK_TABLE.name,
+        };
+        notify = {
+          sent: false,
+          note: direct.written ? '由员工钉钉授权直接写入表格，不重复发群通知' : '表格未写入，未发群通知',
+        };
+      } else {
+        sent = await upload(record, shots);
+        if (sent.uploaded && sent.collector) {
+          // 兼容旧的收集服务；有员工授权时不会走到这里
+          const row = sent.collector.row ? `第 ${sent.collector.row} 行` : '';
+          dt = {
+            written: true,
+            note:
+              sent.collector.duplicate
+                ? `表中已有该记录${row}`
+                : `已写入反馈群问题记录清单${row ? ' ' + row : ''}`,
+            row: sent.collector.row || null,
+            duplicate: Boolean(sent.collector.duplicate),
+            table: sent.collector.table || '反馈群问题记录清单',
+          };
+          notify = { sent: false, note: '由收集服务写入统一表，不重复发群通知' };
+        } else {
+          // 没有收集服务时仍保留旧的钉钉 AI 表格直写
+          try {
+            dt = await dtSubmit(record, shots);
+          } catch (error) {
+            dt = { written: false, note: msgOf(error) };
+          }
+          try {
+            notify = dt.written ? await dtNotify(record, dtConfig()) : { sent: false, note: '表格未写入，未发群通知' };
+          } catch (error) {
+            notify = { sent: false, note: msgOf(error) };
+          }
         }
       }
+      record.uploaded = sent.uploaded;
       record.dt = dt;
       record.notify = notify;
 
@@ -1385,6 +1442,34 @@ const commands = {
       return await stateOf();
     },
   },
+
+  [`${PLUGIN_ID}.authStatus`]: {
+    summary: '读取本插件自己的钉钉授权状态',
+    args: {},
+    async run() {
+      return await getAuth().status();
+    },
+  },
+
+  [`${PLUGIN_ID}.authStart`]: {
+    summary: '启动本插件的钉钉设备码授权，返回需要打开的授权链接',
+    args: {},
+    async run() {
+      return await getAuth().begin();
+    },
+  },
+
+  [`${PLUGIN_ID}.authLogout`]: {
+    summary: '退出本插件的钉钉授权，并清空自动填入的姓名和部门',
+    args: {},
+    async run() {
+      const result = await getAuth().logout();
+      if (result.type === 'idle') {
+        need().settings.set({ profileName: '', profileDept: '' });
+      }
+      return result;
+    },
+  },
 };
 
 export const workstudio = definePlugin({
@@ -1397,6 +1482,8 @@ export const workstudio = definePlugin({
       next.log.info(`feedback-board 已激活：${systemInfo().label}`);
     },
     deactivate() {
+      authClient?.dispose();
+      authClient = null;
       scope = null;
     },
   },

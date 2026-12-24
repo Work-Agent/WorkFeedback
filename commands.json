@@ -257,6 +257,39 @@
         "invalid": 2,
         "notFound": 3
       }
+    },
+    {
+      "name": "feedback-board.authStatus",
+      "summary": "读取本插件自己的钉钉授权状态",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.authStart",
+      "summary": "启动本插件的钉钉设备码授权，返回需要打开的授权链接",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
+    },
+    {
+      "name": "feedback-board.authLogout",
+      "summary": "退出本插件的钉钉授权，并清空自动填入的姓名和部门",
+      "args": {},
+      "exitCodes": {
+        "ok": 0,
+        "failed": 1,
+        "invalid": 2,
+        "notFound": 3
+      }
     }
   ]
 }

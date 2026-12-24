@@ -100,6 +100,26 @@
   .type-tip[data-t="其他"] .dot{background:#8A93A3}
   .type-tip[data-t="其他"] b{color:#5A6472}
 
+  /* 本插件自己的钉钉授权 */
+  .auth-bar{
+    display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 10px;
+    background:#F5F7FA;border-radius:9px;
+  }
+  .auth-mark{
+    width:26px;height:26px;border-radius:8px;background:#1A2333;color:#fff;
+    display:grid;place-items:center;font-size:10.5px;font-weight:700;flex:0 0 auto;
+  }
+  .auth-copy{min-width:0;flex:1}
+  .auth-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--ink2)}
+  .auth-state{font-weight:500;color:var(--ink3)}
+  .auth-state.ok{color:var(--ok)}
+  .auth-state.warn{color:#A96800}
+  .auth-state.err{color:#B32B30}
+  .auth-sub{margin-top:2px;font-size:11.5px;line-height:1.5;color:var(--ink3);overflow-wrap:anywhere}
+  .auth-act{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+  .auth-btn{height:28px;padding:0 10px;border-radius:7px;font-size:11.5px;background:#fff}
+  .auth-quit{height:28px;font-size:11.5px}
+
   .field{margin-top:16px}
   .label{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:7px;display:flex;align-items:center;gap:6px}
   .label em{font-style:normal;color:var(--ink3);font-weight:400}
@@ -500,6 +520,19 @@
           <div><b id="typeTipName">需求建议</b><span id="typeTipText"></span></div>
         </div>
 
+        <div class="auth-bar" id="authBar" style="display:none">
+          <div class="auth-mark" aria-hidden="true">钉</div>
+          <div class="auth-copy">
+            <div class="auth-title">钉钉身份 <span class="auth-state" id="authState">读取中…</span></div>
+            <div class="auth-sub" id="authHint">本插件独立授权；授权后提交直接写入「反馈群问题记录清单」</div>
+          </div>
+          <div class="auth-act">
+            <button class="btn auth-btn" id="authBtn" type="button" style="display:none">钉钉授权</button>
+            <button class="btn auth-btn" id="authOpen" type="button" style="display:none">打开授权页</button>
+            <button class="btn ghost auth-quit" id="authLogout" type="button" style="display:none">退出授权</button>
+          </div>
+        </div>
+
         <div class="field">
           <div class="label">问题描述 <em>必填</em>
             <button class="mic" id="mic" type="button" title="语音输入">
@@ -617,7 +650,7 @@
           <summary>旧钉钉 AI 表格直写（可留空）</summary>
           <div class="inner">
             <div style="font-size:11px;line-height:1.6;color:#71717a;margin:0 0 10px">
-              当前默认走「内部收集服务」，写入 <b>反馈群问题记录清单</b>。这里仅保留旧的 AI 表格直写，留空即可。<br>
+              完成钉钉授权后，反馈直接写入 <b>反馈群问题记录清单</b>；这里仅保留旧的收集接口/AI 表格直写，留空即可。<br>
               旧配置：AI 表格 <b>amweZ92…BD6p</b> · 表 <b>N2q0ASA</b>（修改意见）。
             </div>
             <div class="label" style="margin-bottom:6px">企业内部应用凭证 <em>钉钉开放平台 → 应用管理</em></div>
@@ -786,6 +819,146 @@
     if (!bridge) return { ok: false, error: { code: 'unknown', message: 'not in workstudio' } };
     const r = await bridge.command(PLUGIN, PLUGIN, action, input || {});
     return r;
+  }
+
+  /* ---------- 钉钉授权（本插件独立，不读取其它插件账号） ---------- */
+  const AUTH_LABEL = { idle: '未授权', waiting: '等待授权', ready: '已授权', failed: '授权失败' };
+  let auth = null;
+  let authProfile = { profile: '', name: '', dept: '' };
+  let authTimer = 0;
+  let authBusy = false;
+  let authOpened = '';
+  let authOpenNote = '';
+
+  function authClearIdentity(){
+    const p = authProfile;
+    if (p.name) {
+      if ($('#name').value === p.name) $('#name').value = '';
+      if ($('#profileName').value === p.name) $('#profileName').value = '';
+    }
+    if (p.dept) {
+      if ($('#dept').value === p.dept) $('#dept').value = '';
+      if ($('#profileDept').value === p.dept) $('#profileDept').value = '';
+    }
+    authProfile = { profile: '', name: '', dept: '' };
+  }
+
+  function authFillIdentity(s){
+    const name = s.name || '';
+    const dept = s.dept || '';
+    const changed = Boolean(authProfile.profile) && s.profile !== authProfile.profile;
+    if (name && (changed || !$('#name').value)) {
+      $('#name').value = name;
+      $('#profileName').value = name;
+    }
+    if (dept && (changed || !$('#dept').value)) {
+      $('#dept').value = dept;
+      $('#profileDept').value = dept;
+    }
+    authProfile = { profile: s.profile || '', name, dept };
+  }
+
+  async function openAuthUrl(url, force){
+    if (!url || !bridge) return;
+    if (!force && authOpened === url) return;
+    authOpened = url;
+    try {
+      const r = await bridge.command('shell', 'native', 'openExternal', { url });
+      if (r && r.ok === false) throw new Error((r.error && r.error.message) || '系统没有打开浏览器');
+      authOpenNote = '';
+    } catch (error) {
+      authOpenNote = '未能自动打开授权页，请点击“打开授权页”';
+    }
+    if (auth && auth.type === 'waiting') renderAuth(auth, true);
+  }
+
+  function renderAuth(s, skipAutoOpen){
+    auth = s || { type: 'idle' };
+    const type = auth.type || (auth.authenticated ? 'ready' : 'idle');
+    const stateEl = $('#authState');
+    const hintEl = $('#authHint');
+    $('#authBar').style.display = 'flex';
+    stateEl.className = 'auth-state ' + ({ ready: 'ok', waiting: 'warn', failed: 'err' }[type] || '');
+    stateEl.textContent = AUTH_LABEL[type] || AUTH_LABEL.idle;
+    hintEl.title = [auth.userName, auth.corpName].filter(Boolean).join(' · ');
+
+    if (type === 'ready') {
+      authFillIdentity(auth);
+      const who = [auth.name || auth.userName || '', auth.dept || ''].filter(Boolean).join(' · ');
+      hintEl.textContent = who ? `${who} · 本插件独立授权` : (auth.message || '钉钉已授权');
+    } else if (type === 'waiting') {
+      hintEl.textContent = authOpenNote || auth.message || '请在钉钉中完成授权确认，完成后会自动填入姓名和部门';
+    } else if (type === 'failed') {
+      hintEl.textContent = auth.message || '授权失败，请重试';
+    } else {
+      if (authProfile.profile) authClearIdentity();
+      hintEl.textContent = '本插件独立授权；授权后提交直接写入「反馈群问题记录清单」';
+    }
+
+    const waiting = type === 'waiting';
+    const url = auth.authorizationUrl || '';
+    $('#authBtn').style.display = !waiting && type !== 'ready' ? 'inline-flex' : 'none';
+    $('#authBtn').disabled = authBusy;
+    $('#authBtn').textContent = type === 'failed' ? '重试授权' : '钉钉授权';
+    $('#authOpen').style.display = waiting && url ? 'inline-flex' : 'none';
+    $('#authLogout').style.display = waiting || type === 'ready' ? 'inline-flex' : 'none';
+    $('#authLogout').textContent = waiting ? '取消授权' : '退出授权';
+
+    clearTimeout(authTimer);
+    if (waiting) {
+      if (url && !skipAutoOpen && url !== authOpened) openAuthUrl(url, false);
+      authTimer = setTimeout(refreshAuth, 1500);
+    }
+  }
+
+  async function refreshAuth(){
+    if (!bridge || authBusy) return;
+    authBusy = true;
+    let s;
+    try {
+      const res = await call('authStatus', {});
+      s = res.ok ? (res.data || {}) : { type: 'failed', message: (res.error && res.error.message) || '钉钉授权服务不可用' };
+    } catch (error) {
+      s = { type: 'failed', message: (error && error.message) || '钉钉授权服务不可用' };
+    }
+    authBusy = false;
+    renderAuth(s);
+  }
+
+  async function startAuth(){
+    if (!bridge || authBusy) return;
+    authBusy = true;
+    $('#authBtn').disabled = true;
+    $('#authBtn').textContent = '正在启动…';
+    let s;
+    try {
+      const res = await call('authStart', {});
+      s = res.ok ? (res.data || {}) : { type: 'failed', message: (res.error && res.error.message) || '钉钉授权服务不可用' };
+    } catch (error) {
+      s = { type: 'failed', message: (error && error.message) || '钉钉授权服务不可用' };
+    }
+    authBusy = false;
+    renderAuth(s);
+  }
+
+  async function logoutAuth(){
+    if (!bridge || authBusy) return;
+    authBusy = true;
+    let s;
+    try {
+      const res = await call('authLogout', {});
+      s = res.ok ? (res.data || {}) : { type: 'failed', message: (res.error && res.error.message) || '钉钉授权服务不可用' };
+    } catch (error) {
+      s = { type: 'failed', message: (error && error.message) || '钉钉授权服务不可用' };
+    }
+    authBusy = false;
+    renderAuth(s);
+  }
+
+  if (bridge) {
+    $('#authBtn').addEventListener('click', startAuth);
+    $('#authOpen').addEventListener('click', () => openAuthUrl(auth && auth.authorizationUrl, true));
+    $('#authLogout').addEventListener('click', logoutAuth);
   }
 
   /* ---------- 环境信息 ---------- */
@@ -1075,8 +1248,12 @@
       const d = res.data || {};
       $('#doneId').textContent = d.id || '';
       const notes = [];
-      if (d.uploaded) notes.push('已提交到「反馈群问题记录清单」');
-      else notes.push('已保存到本机收件箱');
+      if (d.uploaded) {
+        notes.push('已提交到「反馈群问题记录清单」');
+        const dt0 = d.dingtalk || {};
+        if (dt0.duplicate) notes.push('表中已有该记录');
+        if (dt0.note && /未写入|失败/.test(dt0.note)) notes.push(dt0.note);
+      } else notes.push('已保存到本机收件箱');
       const shotN = Number(d.shots) || (d.shot ? 1 : 0);
       if (shotN > 1) notes.push(`含 ${shotN} 张截图`);
       else if (shotN === 1) notes.push('含截图');
@@ -1783,6 +1960,7 @@
   syncSeg();
   loadHistory();
   loadState();
+  if (bridge) refreshAuth();
 })();
 </script>
 </body>

@@ -10,5 +10,8 @@ export interface PluginApi {
     "feedback-board.transcribe": { input: { "audio": string; "mime"?: string; "lang"?: string; }; output: unknown };
     "feedback-board.configure": { input: { "endpoint"?: string; "token"?: string; "clearToken"?: boolean; "asrEndpoint"?: string; "asrModel"?: string; "asrToken"?: string; "clearAsrToken"?: boolean; "profileName"?: string; "profileDept"?: string; "dtAppKey"?: string; "dtAppSecret"?: string; "clearDtSecret"?: boolean; "dtBaseId"?: string; "dtSheet"?: string; "dtOperatorId"?: string; "dtDeptId"?: string; "dtVersion"?: string; "dtPluginName"?: string; "dtAppendEnv"?: boolean; "dtWebhook"?: string; "clearDtWebhook"?: boolean; }; output: unknown };
     "feedback-board.state": { input: Record<string, never>; output: unknown };
+    "feedback-board.authStatus": { input: Record<string, never>; output: unknown };
+    "feedback-board.authStart": { input: Record<string, never>; output: unknown };
+    "feedback-board.authLogout": { input: Record<string, never>; output: unknown };
   };
 }
