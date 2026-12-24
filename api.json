@@ -187,6 +187,18 @@
     {
       "name": "feedback-board.state",
       "args": {}
+    },
+    {
+      "name": "feedback-board.authStatus",
+      "args": {}
+    },
+    {
+      "name": "feedback-board.authStart",
+      "args": {}
+    },
+    {
+      "name": "feedback-board.authLogout",
+      "args": {}
     }
   ]
 }

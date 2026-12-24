@@ -4,12 +4,767 @@ function definePlugin(contribution) {
 }
 
 // src/engine.js
-import { mkdir, appendFile, readFile, writeFile, stat } from "node:fs/promises";
-import { join, extname } from "node:path";
+import { mkdir as mkdir2, appendFile, readFile as readFile2, writeFile as writeFile2, stat as stat2 } from "node:fs/promises";
+import { join as join3, extname as extname2 } from "node:path";
 import os from "node:os";
-var PLUGIN_ID = "feedback-board";
-var PLUGIN_VERSION = "0.1.0";
+
+// src/dingtalk.js
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { chmod, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as zlib from "node:zlib";
+var MAX_RUNTIME_SIZE = 256 * 1024 * 1024;
+var MAX_ARCHIVE_SIZE = 192 * 1024 * 1024;
+var PROFILE_RE = /^[A-Za-z0-9_-]{1,160}:[A-Za-z0-9_-]{1,160}$/;
+var AUTHORIZATION_RE = /https:\/\/login\.dingtalk\.com\/oauth2\/device\/verify\.htm\?[^\s\x1b]+/;
+var OUTPUT_LIMIT = 8192;
+var runtimeCache = /* @__PURE__ */ new Map();
+function object(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function str(value) {
+  return typeof value === "string" ? value : "";
+}
+function stripAnsi(text) {
+  return String(text || "").replace(/\u001b\[[0-9;]*m/g, "");
+}
+function parseObject(text) {
+  const clean = stripAnsi(text).trim();
+  if (!clean) return void 0;
+  const candidates = [clean];
+  const lastLine = clean.lastIndexOf("\n{");
+  if (lastLine >= 0) candidates.push(clean.slice(lastLine + 1));
+  for (const candidate of candidates) {
+    try {
+      const value = JSON.parse(candidate);
+      if (object(value)) return value;
+    } catch {
+    }
+  }
+  return void 0;
+}
+function findAuthorizationUrl(text) {
+  const match = stripAnsi(text).match(AUTHORIZATION_RE);
+  if (!match) return void 0;
+  const candidate = match[0].replace(/["'<>)\]，。]+$/u, "");
+  try {
+    const url = new URL(candidate);
+    if (url.searchParams.has("user_code")) return candidate;
+  } catch {
+  }
+  return void 0;
+}
+function messageOf(error) {
+  return String(error?.message || error || "\u672A\u77E5\u9519\u8BEF");
+}
+function clipped(text) {
+  return stripAnsi(text).trim().slice(0, 500);
+}
+async function hashFile(filePath) {
+  const hash = createHash("sha256");
+  try {
+    await pipeline(createReadStream(filePath), hash);
+    return hash.digest("hex");
+  } catch {
+    return "";
+  }
+}
+async function matchesFile(filePath, sha256) {
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile() || info.size <= 0) return false;
+    return await hashFile(filePath) === sha256;
+  } catch {
+    return false;
+  }
+}
+function takeRuntimeBytes(offset, size) {
+  const start = offset;
+  const end = offset + size;
+  let position = 0;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      const chunkStart = position;
+      const chunkEnd = position + chunk.length;
+      position = chunkEnd;
+      try {
+        if (chunkEnd > start && chunkStart < end) {
+          const from = Math.max(0, start - chunkStart);
+          const to = Math.min(chunk.length, end - chunkStart);
+          if (to > from) this.push(chunk.subarray(from, to));
+        }
+        callback();
+      } catch (error) {
+        callback(error);
+      }
+    },
+    flush(callback) {
+      if (position < end) {
+        callback(new Error("\u9489\u9489\u6388\u6743\u7EC4\u4EF6\u89E3\u538B\u4E0D\u5B8C\u6574"));
+        return;
+      }
+      callback();
+    }
+  });
+}
+function runtimeRoot() {
+  const override = process.env.WORKSTUDIO_DWS_RUNTIME_DIR;
+  return override ? resolve(override) : join(dirname(fileURLToPath(import.meta.url)), "dws");
+}
+async function installRuntime(dataDir) {
+  const root = runtimeRoot();
+  const platform = `${process.platform}-${process.arch}`;
+  const executable = process.platform === "win32" ? "dws.exe" : "dws";
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(join(root, "runtimes.json"), "utf8"));
+  } catch {
+    const local = join(root, executable);
+    try {
+      const info = await stat(local);
+      if (info.isFile() && info.size > 0) {
+        if (process.platform !== "win32") await chmod(local, 448).catch(() => {
+        });
+        return local;
+      }
+    } catch {
+    }
+    throw new Error("\u63D2\u4EF6\u7F3A\u5C11\u9489\u9489\u6388\u6743\u7EC4\u4EF6\uFF0C\u8BF7\u5B89\u88C5\u5B8C\u6574\u7248\u672C\u3002");
+  }
+  const version = str(manifest?.version);
+  const size = Number(manifest?.size);
+  const platforms = object(manifest?.platforms);
+  const entry = object(platforms?.[platform]);
+  if (!version || !/^[A-Za-z0-9._-]+$/.test(version) || !platforms || !entry) {
+    throw new Error(`\u5F53\u524D\u7CFB\u7EDF\u6682\u4E0D\u652F\u6301\u9489\u9489\u6388\u6743\uFF1A${platform}`);
+  }
+  const offset = Number(entry.offset);
+  const entrySize = Number(entry.size);
+  const sha256 = str(entry.sha256);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_RUNTIME_SIZE || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(entrySize) || entrySize <= 0 || offset + entrySize > size || !/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new Error("\u9489\u9489\u6388\u6743\u7EC4\u4EF6\u6E05\u5355\u65E0\u6548");
+  }
+  const target = join(dataDir, "runtime", version, platform, sha256.slice(0, 16), executable);
+  if (await matchesFile(target, sha256)) return target;
+  const archive = join(root, "runtimes.zst");
+  const archiveInfo = await stat(archive);
+  if (archiveInfo.size > MAX_ARCHIVE_SIZE) throw new Error("\u9489\u9489\u6388\u6743\u7EC4\u4EF6\u8FC7\u5927\uFF0C\u5DF2\u62D2\u7EDD\u89E3\u538B");
+  await mkdir(dirname(target), { recursive: true });
+  const temporary = `${target}.part-${process.pid}-${Date.now()}`;
+  try {
+    await pipeline(
+      createReadStream(archive),
+      zlib.createZstdDecompress({ params: { [zlib.constants.ZSTD_d_windowLogMax]: 27 } }),
+      takeRuntimeBytes(offset, entrySize),
+      createWriteStream(temporary)
+    );
+    if (!await matchesFile(temporary, sha256)) throw new Error("\u9489\u9489\u6388\u6743\u7EC4\u4EF6\u6821\u9A8C\u5931\u8D25");
+    await rename(temporary, target);
+    if (process.platform !== "win32") await chmod(target, 448);
+    return target;
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {
+    });
+    throw new Error("\u51C6\u5907\u9489\u9489\u6388\u6743\u7EC4\u4EF6\u5931\u8D25\uFF1A" + messageOf(error));
+  }
+}
+async function prepareDwsRuntime(dataDir) {
+  const key = resolve(dataDir);
+  let pending = runtimeCache.get(key);
+  if (!pending) {
+    pending = installRuntime(key).catch((error) => {
+      runtimeCache.delete(key);
+      throw error;
+    });
+    runtimeCache.set(key, pending);
+  }
+  return pending;
+}
+function responseProfile(response) {
+  const valid = response?.token_valid ?? response?.authenticated;
+  if (!response?.success || valid !== true) return void 0;
+  const corpId = str(response.corp_id);
+  const userId = str(response.user_id);
+  if (!corpId || !userId) return void 0;
+  const profile = `${corpId}:${userId}`;
+  if (!PROFILE_RE.test(profile)) return void 0;
+  return {
+    profile,
+    userName: str(response.user_name),
+    corpName: str(response.corp_name)
+  };
+}
+function lastPathSegment(value) {
+  const parts = str(value).split("/").map((item) => item.trim()).filter(Boolean);
+  return parts[parts.length - 1] || "";
+}
+function extractIdentity(response) {
+  const result = Array.isArray(response?.result) ? response.result[0] : void 0;
+  const employee = object(result?.orgEmployeeModel) || object(result);
+  if (!employee) return void 0;
+  const depts = Array.isArray(employee.depts) ? employee.depts.map(object).filter(Boolean) : [];
+  const firstDept = depts[0] || {};
+  const name = str(employee.orgUserName) || str(employee.userName) || str(employee.name);
+  const dept = str(firstDept.deptName) || lastPathSegment(firstDept.deptPathName) || str(employee.deptName) || lastPathSegment(employee.deptPathName);
+  return {
+    name,
+    dept,
+    org: str(employee.orgName),
+    userId: str(employee.userId)
+  };
+}
+function execFileAsync(file, args, options) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    execFile(file, args, options, (error, stdout, stderr) => {
+      if (error) {
+        Object.assign(error, { stdout: String(stdout || ""), stderr: String(stderr || "") });
+        rejectPromise(error);
+        return;
+      }
+      resolvePromise({ stdout: String(stdout || ""), stderr: String(stderr || "") });
+    });
+  });
+}
+var DingTalkAuth = class {
+  constructor(directory, options = {}) {
+    this.directory = directory;
+    this.onIdentity = options.onIdentity;
+    this.initializePromise = void 0;
+    this.environment = void 0;
+    this.binary = void 0;
+    this.state = { type: "idle" };
+    this.activeProfile = void 0;
+    this.identity = void 0;
+    this.identityProfile = "";
+    this.login = void 0;
+    this.loginOutput = "";
+    this.runId = 0;
+    this.verifying = false;
+  }
+  async setup() {
+    const root = join(this.directory, "dws");
+    const config = join(root, "config");
+    const keychain = join(root, "keychain");
+    const cache = join(root, "cache");
+    await mkdir(root, { recursive: true, mode: 448 });
+    await mkdir(config, { recursive: true, mode: 448 });
+    await mkdir(keychain, { recursive: true, mode: 448 });
+    await mkdir(cache, { recursive: true, mode: 448 });
+    const binary = await prepareDwsRuntime(this.directory);
+    const environment = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (!key.startsWith("DWS_") && value !== void 0) environment[key] = value;
+    }
+    Object.assign(environment, {
+      DWS_CONFIG_DIR: config,
+      DWS_KEYCHAIN_DIR: keychain,
+      DWS_CACHE_DIR: cache,
+      DWS_DISABLE_KEYCHAIN: "1",
+      DWS_NO_SKILLS: "1",
+      DWS_LANG: "zh"
+    });
+    this.environment = environment;
+    this.binary = binary;
+    return binary;
+  }
+  initialize() {
+    if (!this.initializePromise) {
+      this.initializePromise = this.setup().catch((error) => {
+        this.initializePromise = void 0;
+        throw error;
+      });
+    }
+    return this.initializePromise;
+  }
+  commandOptions() {
+    return {
+      env: this.environment,
+      cwd: this.directory,
+      timeout: 45e3,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true
+    };
+  }
+  async execute(args) {
+    await this.initialize();
+    return execFileAsync(this.binary, [...args, "--format", "json"], this.commandOptions());
+  }
+  async call(args, options = {}) {
+    await this.initialize();
+    const base = this.commandOptions();
+    const commandOptions = {
+      ...base,
+      ...options.timeout ? { timeout: options.timeout } : {},
+      ...options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}
+    };
+    try {
+      const { stdout, stderr } = await execFileAsync(this.binary, [...args, "--format", "json"], commandOptions);
+      const result = parseObject(stdout) ?? parseObject(stderr);
+      if (result) return result;
+      throw new Error("\u9489\u9489\u547D\u4EE4\u6CA1\u6709\u8FD4\u56DE\u53EF\u8BC6\u522B\u7684\u7ED3\u679C");
+    } catch (error) {
+      const result = parseObject(error?.stdout) ?? parseObject(error?.stderr);
+      if (result) return result;
+      const detail = clipped(error?.stderr || error?.stdout || error?.message || "");
+      throw new Error("\u9489\u9489\u547D\u4EE4\u6267\u884C\u5931\u8D25" + (detail ? "\uFF1A" + detail : ""));
+    }
+  }
+  /**
+   * 只在插件目录里真的存在钉钉配置时，才向 DWS 探查登录态。
+   * 这样未授权的提交、自动化测试都不会被 DWS 的启动耗时拖住。
+   */
+  async isReady() {
+    if (this.state.type === "ready") return true;
+    if (this.login || this.verifying) return false;
+    try {
+      const info = await stat(join(this.directory, "dws", "config", "profiles.json"));
+      if (!info.isFile() || info.size === 0) return false;
+    } catch {
+      return false;
+    }
+    const state = await this.status();
+    return state.type === "ready";
+  }
+  snapshot() {
+    return {
+      type: this.state.type,
+      authorizationUrl: this.state.authorizationUrl || "",
+      message: this.state.message || "",
+      profile: this.activeProfile?.profile || "",
+      userName: this.activeProfile?.userName || "",
+      corpName: this.activeProfile?.corpName || "",
+      name: this.identity?.name || "",
+      dept: this.identity?.dept || "",
+      org: this.identity?.org || ""
+    };
+  }
+  async account() {
+    return this.call(["auth", "status", "--readonly"]);
+  }
+  async connection() {
+    if (this.login || this.verifying) return this.snapshot();
+    let status;
+    try {
+      status = await this.account();
+    } catch (error) {
+      this.state = { type: "failed", message: messageOf(error) };
+      return this.snapshot();
+    }
+    const profile = responseProfile(status);
+    if (!profile) {
+      this.activeProfile = void 0;
+      this.identity = void 0;
+      this.identityProfile = "";
+      this.state = { type: "idle" };
+      return this.snapshot();
+    }
+    this.activeProfile = profile;
+    await this.loadIdentity(profile);
+    this.state = { type: "ready" };
+    return this.snapshot();
+  }
+  async loadIdentity(profile, force = false) {
+    if (!force && this.identityProfile === profile.profile && this.identity) return this.identity;
+    try {
+      const response = await this.call(["contact", "user", "get-self", "--profile", profile.profile]);
+      const identity = extractIdentity(response);
+      if (!identity || !identity.name && !identity.dept) return void 0;
+      this.identity = identity;
+      this.identityProfile = profile.profile;
+      if (this.onIdentity) {
+        await this.onIdentity(identity, force).catch(() => {
+        });
+      }
+      return identity;
+    } catch {
+      return void 0;
+    }
+  }
+  async status() {
+    if (this.login || this.verifying) return this.snapshot();
+    if (this.state.type === "failed") return this.snapshot();
+    return this.connection();
+  }
+  async probe() {
+    try {
+      const status = await this.account();
+      return responseProfile(status);
+    } catch {
+      return void 0;
+    }
+  }
+  async begin() {
+    if (this.login || this.verifying) return this.snapshot();
+    if (this.state.type === "ready") {
+      const current = await this.status();
+      if (current.type === "ready") return current;
+    }
+    await this.initialize();
+    const existing = await this.probe();
+    if (existing) {
+      this.activeProfile = existing;
+      await this.loadIdentity(existing);
+      this.state = { type: "ready" };
+      return this.snapshot();
+    }
+    const runId = ++this.runId;
+    const args = ["auth", "login", "--device", "--no-browser"];
+    const child = spawn(this.binary, [...args, "--format", "json"], {
+      env: this.environment,
+      cwd: this.directory,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    this.login = child;
+    this.loginOutput = "";
+    this.verifying = false;
+    this.state = { type: "waiting" };
+    return await new Promise((resolvePromise) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolvePromise(this.snapshot());
+      };
+      const timer = setTimeout(finish, 2e4);
+      const onData = (isErr) => (chunk) => {
+        if (this.login !== child) return;
+        const text = chunk.toString();
+        this.loginOutput = (this.loginOutput + text).slice(-OUTPUT_LIMIT);
+        const authorizationUrl = findAuthorizationUrl(this.loginOutput);
+        if (authorizationUrl) {
+          this.state = { type: "waiting", authorizationUrl };
+          const current = this.snapshot();
+          if (current.authorizationUrl && !settled) finish();
+          else if (authorizationUrl) finish();
+          void isErr;
+        }
+      };
+      child.stdout.on("data", onData(false));
+      child.stderr.on("data", onData(true));
+      child.once("error", (error) => {
+        if (this.login !== child) return;
+        this.login = void 0;
+        if (runId === this.runId) this.state = { type: "failed", message: "\u542F\u52A8\u9489\u9489\u6388\u6743\u5931\u8D25\uFF1A" + messageOf(error) };
+        finish();
+      });
+      child.once("close", (code, signal) => {
+        if (this.login !== child) return;
+        this.login = void 0;
+        if (runId !== this.runId) {
+          finish();
+          return;
+        }
+        const output = this.loginOutput;
+        this.verifying = true;
+        this.state = {
+          type: "waiting",
+          authorizationUrl: this.state.authorizationUrl || "",
+          message: "\u6B63\u5728\u786E\u8BA4\u6388\u6743\u7ED3\u679C\u2026"
+        };
+        finish();
+        void this.finishLogin(runId, code, signal, output);
+      });
+    });
+  }
+  async finishLogin(runId, code, signal, output) {
+    let next;
+    if (code !== 0) {
+      const reason = signal ? `\u6388\u6743\u8FDB\u7A0B\u88AB\u7EC8\u6B62\uFF08${signal}\uFF09` : `\u9489\u9489\u6388\u6743\u672A\u5B8C\u6210\uFF08\u9000\u51FA\u7801 ${code ?? "\u672A\u77E5"}\uFF09`;
+      next = { type: "failed", message: this.loginFailure(output) || reason };
+    } else {
+      const final = parseObject(output);
+      const profile = responseProfile(final);
+      if (!profile) {
+        next = { type: "failed", message: "\u9489\u9489\u6388\u6743\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u6388\u6743\u94FE\u63A5\u3002" };
+      } else {
+        let verified;
+        try {
+          verified = responseProfile(await this.account());
+        } catch (error) {
+          next = { type: "failed", message: "\u8BFB\u53D6\u9489\u9489\u6388\u6743\u72B6\u6001\u5931\u8D25\uFF1A" + messageOf(error) };
+        }
+        if (!next) {
+          if (!verified) {
+            next = { type: "failed", message: "\u9489\u9489\u6388\u6743\u672A\u901A\u8FC7\u6821\u9A8C\uFF0C\u8BF7\u91CD\u65B0\u6388\u6743\u3002" };
+          } else if (verified.profile !== profile.profile) {
+            next = { type: "failed", message: "\u9489\u9489\u6388\u6743\u8D26\u53F7\u4E0E\u5F53\u524D\u767B\u5F55\u8D26\u53F7\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u6388\u6743\u3002" };
+          } else {
+            this.activeProfile = verified;
+            await this.loadIdentity(verified, true);
+            next = { type: "ready" };
+          }
+        }
+      }
+    }
+    if (runId !== this.runId) return;
+    this.verifying = false;
+    this.state = next;
+  }
+  loginFailure(output) {
+    const result = parseObject(output);
+    const message = str(result?.error?.message) || str(result?.errorMsg) || str(result?.message);
+    if (message) return "\u9489\u9489\u6388\u6743\u5931\u8D25\uFF1A" + message;
+    return "";
+  }
+  async logout() {
+    this.runId += 1;
+    const login = this.login;
+    this.login = void 0;
+    if (login) login.kill();
+    this.verifying = false;
+    let error;
+    try {
+      await this.execute(["auth", "logout", "-y"]);
+    } catch (caught) {
+      error = caught;
+    }
+    this.activeProfile = void 0;
+    this.identity = void 0;
+    this.identityProfile = "";
+    this.state = error ? { type: "failed", message: "\u9000\u51FA\u9489\u9489\u6388\u6743\u5931\u8D25\uFF1A" + messageOf(error) } : { type: "idle" };
+    return this.snapshot();
+  }
+  dispose() {
+    this.runId += 1;
+    this.verifying = false;
+    const login = this.login;
+    this.login = void 0;
+    if (login) login.kill();
+  }
+};
+
+// src/feedback-table.js
+import { mkdtemp, rm as rm2, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join as join2 } from "node:path";
+var FEEDBACK_TABLE = {
+  name: "\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355",
+  node: "gwva2dxOW4KgzkMEhnM0OAnP8bkz3BRL",
+  sheetId: "kgqie6hm"
+};
 var TYPES = ["\u9700\u6C42\u5EFA\u8BAE", "\u4F7F\u7528BUG", "\u4F7F\u7528\u54A8\u8BE2", "\u5176\u4ED6"];
+var STATUS = "\u672A\u5904\u7406";
+function str2(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function messageOf2(error) {
+  return String(error?.message || error || "\u672A\u77E5\u9519\u8BEF").slice(0, 300);
+}
+function ensureOk(result, action) {
+  if (result?.success === false || result?.error) {
+    const message = result?.error?.message || result?.error?.msg || result?.message || result?.errorMsg || result?.error;
+    throw new Error(`${action}\uFF1A${typeof message === "string" ? message : "DWS \u8FD4\u56DE\u5931\u8D25"}`);
+  }
+  return result;
+}
+function cellValue(cell) {
+  if (cell == null) return "";
+  if (typeof cell === "string" || typeof cell === "number" || typeof cell === "boolean") return String(cell);
+  if (typeof cell === "object" && "value" in cell) return cell.value == null ? "" : String(cell.value);
+  return "";
+}
+function formatTime(at) {
+  let d = new Date(String(at || "").replace(" ", "T"));
+  if (Number.isNaN(d.getTime())) d = /* @__PURE__ */ new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+async function readRows(auth, table, maxRows) {
+  const data = ensureOk(
+    await auth.call(
+      [
+        "sheet",
+        "+read",
+        "--node",
+        table.node,
+        "--sheet-id",
+        table.sheetId,
+        "--range",
+        `A1:M${maxRows}`
+      ],
+      { timeout: 12e4, maxBuffer: 32 * 1024 * 1024 }
+    ),
+    "\u8BFB\u53D6\u53CD\u9988\u8868\u5931\u8D25"
+  );
+  const cells = data?.data?.cells || data?.cells || [];
+  const indices = data?.data?.rowIndices || data?.rowIndices || [];
+  return cells.map((row, i) => {
+    const values = row.map(cellValue);
+    while (values.length < 13) values.push("");
+    return {
+      row: Number(indices[i]) || i + 1,
+      type: values[0],
+      text: values[1],
+      attachment: values[2],
+      note: values[3],
+      handler: values[4],
+      status: values[5],
+      version: values[6],
+      at: values[7],
+      name: values[8],
+      dept: values[9],
+      id: values[10],
+      advice: values[11]
+    };
+  });
+}
+function normalizeShots(shots) {
+  return (Array.isArray(shots) ? shots : []).filter((shot) => shot && Buffer.isBuffer(shot.bytes) && shot.bytes.length).slice(0, 6).map((shot, i) => ({
+    name: str2(shot.name) || `shot-${i + 1}.png`,
+    bytes: shot.bytes
+  }));
+}
+async function uploadShots(auth, table, shots) {
+  if (!shots.length) return { images: [], failed: [] };
+  const dir = await mkdtemp(join2(tmpdir(), "feedback-table-"));
+  const images = [];
+  const failed = [];
+  try {
+    for (let i = 0; i < shots.length; i++) {
+      const shot = shots[i];
+      const ext = extname(shot.name).toLowerCase() || ".png";
+      const file = join2(dir, `shot-${i + 1}${ext}`);
+      await writeFile(file, shot.bytes);
+      try {
+        const up = ensureOk(
+          await auth.call(
+            ["sheet", "media-upload", "--node", table.node, "--file", file, "--name", shot.name],
+            { timeout: 18e4, maxBuffer: 32 * 1024 * 1024 }
+          ),
+          "\u4E0A\u4F20\u622A\u56FE\u5931\u8D25"
+        );
+        if (up?.resourceId && up?.resourceUrl) {
+          images.push({ resourceId: up.resourceId, resourceUrl: up.resourceUrl });
+        } else {
+          failed.push(`${shot.name}\uFF08\u4E0A\u4F20\u540E\u6CA1\u6709\u62FF\u5230\u8D44\u6E90\u5730\u5740\uFF09`);
+        }
+      } catch (error) {
+        failed.push(`${shot.name}\uFF08${messageOf2(error)}\uFF09`);
+      }
+    }
+  } finally {
+    await rm2(dir, { recursive: true, force: true });
+  }
+  return { images, failed };
+}
+function richTextCell(images, failed) {
+  const texts = [];
+  for (const img of images) {
+    texts.push({ type: "image", text: "", resourceId: img.resourceId, resourceUrl: img.resourceUrl });
+  }
+  for (const failure of failed) {
+    texts.push({ type: "text", text: `\u56FE\u7247\u4E0A\u4F20\u5931\u8D25\uFF1A${failure}
+` });
+  }
+  return { type: "richText", texts };
+}
+async function appendFeedback(auth, table, record, shots, options = {}) {
+  const maxRows = Math.min(Math.max(Number(options.maxRows) || 1e3, 100), 5e3);
+  const rows = await readRows(auth, table, maxRows);
+  const id = str2(record.id);
+  if (!id) throw new Error("\u53CD\u9988\u7F3A\u5C11\u6D88\u606F ID");
+  const existing = rows.find((row2) => row2.id === id);
+  if (existing) {
+    return {
+      written: true,
+      duplicate: true,
+      id,
+      row: existing.row,
+      table: table.name,
+      images: 0,
+      imageErrors: 0,
+      imageNote: ""
+    };
+  }
+  const text = str2(record.text);
+  if (!text) throw new Error("\u53CD\u9988\u5185\u5BB9\u4E0D\u80FD\u4E3A\u7A7A");
+  const type = TYPES.includes(record.type) ? record.type : "\u5176\u4ED6";
+  const name = str2(record.name) || auth.snapshot().name;
+  const dept = str2(record.dept) || auth.snapshot().dept;
+  const list = normalizeShots(shots);
+  const uploaded = await uploadShots(auth, table, list);
+  const values = [
+    [
+      type,
+      text,
+      uploaded.images.length || uploaded.failed.length ? "\u56FE\u7247\u4E0A\u4F20\u4E2D" : "",
+      "",
+      "",
+      STATUS,
+      str2(record.version) || "feedback-board",
+      formatTime(record.at),
+      name,
+      dept,
+      id,
+      "",
+      ""
+    ]
+  ];
+  const appended = ensureOk(
+    await auth.call(
+      [
+        "sheet",
+        "append",
+        "--node",
+        table.node,
+        "--sheet-id",
+        table.sheetId,
+        "--values",
+        JSON.stringify(values)
+      ],
+      { timeout: 12e4, maxBuffer: 32 * 1024 * 1024 }
+    ),
+    "\u5199\u5165\u53CD\u9988\u8868\u5931\u8D25"
+  );
+  const a1 = String(appended?.a1Notation || appended?.data?.a1Notation || "");
+  const match = a1.match(/(?:^|!)(?:[A-Z]+)?(\d+)/);
+  const row = match ? Number(match[1]) : null;
+  let imageNote = "";
+  if (row && (uploaded.images.length || uploaded.failed.length)) {
+    try {
+      ensureOk(
+        await auth.call([
+          "sheet",
+          "range",
+          "update",
+          "--node",
+          table.node,
+          "--sheet-id",
+          table.sheetId,
+          "--range",
+          `C${row}`,
+          "--values",
+          JSON.stringify([[richTextCell(uploaded.images, uploaded.failed)]])
+        ]),
+        "\u66F4\u65B0\u622A\u56FE\u5217\u5931\u8D25"
+      );
+    } catch (error) {
+      imageNote = messageOf2(error);
+    }
+  }
+  return {
+    written: true,
+    duplicate: false,
+    id,
+    row,
+    table: table.name,
+    images: uploaded.images.length,
+    imageErrors: uploaded.failed.length,
+    imageNote
+  };
+}
+
+// src/engine.js
+var PLUGIN_ID = "feedback-board";
+var PLUGIN_VERSION = "0.3.0";
+var TYPES2 = ["\u9700\u6C42\u5EFA\u8BAE", "\u4F7F\u7528BUG", "\u4F7F\u7528\u54A8\u8BE2", "\u5176\u4ED6"];
 var DEFAULT_TYPE = "\u4F7F\u7528BUG";
 var OUTBOX = "feedback.jsonl";
 var SHOT_DIR = "shots";
@@ -33,7 +788,7 @@ var FEED_CACHE = "feed.json";
 var STATUS_LABEL = { todo: "\u5F85\u5904\u7406", doing: "\u5904\u7406\u4E2D", done: "\u5DF2\u89E3\u51B3" };
 var STATUS_KEYS = Object.keys(STATUS_LABEL);
 function normStatus(v) {
-  const s = str(v);
+  const s = str3(v);
   if (!s) return "";
   if (s === "\u5F85\u5904\u7406" || s === "\u672A\u5904\u7406" || s === "todo") return "todo";
   if (s === "\u5904\u7406\u4E2D" || s === "doing") return "doing";
@@ -43,15 +798,30 @@ function normStatus(v) {
 var scope = null;
 var systemCache = null;
 var tokenCache = { key: "", token: "", exp: 0 };
+var authClient = null;
 function need() {
   if (!scope) throw new Error("\u63D2\u4EF6\u5C1A\u672A\u6FC0\u6D3B");
   return scope;
 }
+function getAuth() {
+  const s = need();
+  if (!authClient) {
+    authClient = new DingTalkAuth(s.dataDir, {
+      async onIdentity(identity) {
+        const patch = {};
+        if (identity.name) patch.profileName = identity.name;
+        if (identity.dept) patch.profileDept = identity.dept;
+        if (Object.keys(patch).length) s.settings.set(patch);
+      }
+    });
+  }
+  return authClient;
+}
 function shotsDir() {
-  return join(need().dataDir, SHOT_DIR);
+  return join3(need().dataDir, SHOT_DIR);
 }
 function outboxPath() {
-  return join(need().dataDir, OUTBOX);
+  return join3(need().dataDir, OUTBOX);
 }
 function stamp(d = /* @__PURE__ */ new Date()) {
   const p = (n, w = 2) => String(n).padStart(w, "0");
@@ -61,7 +831,7 @@ function localTime(d = /* @__PURE__ */ new Date()) {
   const p = (n, w = 2) => String(n).padStart(w, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-function str(v) {
+function str3(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 function msgOf(error) {
@@ -107,36 +877,36 @@ function systemInfo() {
 }
 var MAX_SHOTS = 6;
 function listOf(value) {
-  if (Array.isArray(value)) return value.map((v) => str(v)).filter(Boolean);
-  const raw = str(value);
+  if (Array.isArray(value)) return value.map((v) => str3(v)).filter(Boolean);
+  const raw = str3(value);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((v) => str(v)).filter(Boolean) : [];
+    return Array.isArray(parsed) ? parsed.map((v) => str3(v)).filter(Boolean) : [];
   } catch {
     return [];
   }
 }
 function shotTokens(input) {
   const list = listOf(input && input.shots);
-  const one = str(input && input.shot);
+  const one = str3(input && input.shot);
   const tokens = [...list, one].filter(Boolean);
   return [...new Set(tokens)].slice(0, MAX_SHOTS);
 }
 async function keepShot(token) {
   const resolved = need().files.resolveInput(token);
   if (!resolved) throw new Error("\u622A\u56FE\u4EE4\u724C\u65E0\u6548");
-  const info = await stat(resolved).catch(() => null);
+  const info = await stat2(resolved).catch(() => null);
   if (!info || !info.isFile()) throw new Error("\u622A\u56FE\u6587\u4EF6\u4E0D\u53EF\u8BFB");
   if (info.size > 12 * 1024 * 1024) throw new Error("\u622A\u56FE\u8D85\u8FC7 12MB");
-  const ext = (extname(resolved) || ".png").toLowerCase();
+  const ext = (extname2(resolved) || ".png").toLowerCase();
   const name = `${stamp()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
-  const bytes = await readFile(resolved);
-  await writeFile(join(shotsDir(), name), bytes);
+  const bytes = await readFile2(resolved);
+  await writeFile2(join3(shotsDir(), name), bytes);
   return name;
 }
 async function readAll() {
-  const text = await readFile(outboxPath(), "utf-8").catch(() => "");
+  const text = await readFile2(outboxPath(), "utf-8").catch(() => "");
   return text.split("\n").filter((line) => line.trim()).map((line) => {
     try {
       return JSON.parse(line);
@@ -146,7 +916,7 @@ async function readAll() {
   }).filter(Boolean);
 }
 function collectEndpoint() {
-  return str(need().settings.get("endpoint", ""));
+  return str3(need().settings.get("endpoint", ""));
 }
 async function collectToken() {
   return need().secrets.get("uploadToken").catch(() => null);
@@ -187,19 +957,19 @@ async function upload(record, shots) {
   }
 }
 function collectorItem(it) {
-  const at = str(it.at);
-  const dept = str(it.dept);
+  const at = str3(it.at);
+  const dept = str3(it.dept);
   const attachment = toText(it.attachment);
   return {
-    id: str(it.id),
-    key: str(it.id),
+    id: str3(it.id),
+    key: str3(it.id),
     recordId: "",
-    type: str(it.type),
+    type: str3(it.type),
     plugin: "WorkStudio",
-    version: str(it.version),
-    text: str(it.text),
+    version: str3(it.version),
+    text: str3(it.text),
     env: "",
-    name: str(it.name),
+    name: str3(it.name),
     dept,
     deptShort: dept.split("-").pop(),
     at,
@@ -234,21 +1004,21 @@ async function collectorList(limit) {
 function dtConfig() {
   const s = need();
   return {
-    baseId: str(s.settings.get("dtBaseId", "")),
-    sheet: str(s.settings.get("dtSheet", "")),
-    view: str(s.settings.get("dtViewId", "")),
-    operatorId: str(s.settings.get("dtOperatorId", "")),
-    deptId: str(s.settings.get("dtDeptId", "")),
+    baseId: str3(s.settings.get("dtBaseId", "")),
+    sheet: str3(s.settings.get("dtSheet", "")),
+    view: str3(s.settings.get("dtViewId", "")),
+    operatorId: str3(s.settings.get("dtOperatorId", "")),
+    deptId: str3(s.settings.get("dtDeptId", "")),
     // 留空 = 使用插件自身版本；填了就用填的（临时覆写）
-    version: str(s.settings.get("dtVersion", "")),
-    pluginName: str(s.settings.get("dtPluginName", "")) || "WorkStudio",
-    appendEnv: str(s.settings.get("dtAppendEnv", "1")) === "1"
+    version: str3(s.settings.get("dtVersion", "")),
+    pluginName: str3(s.settings.get("dtPluginName", "")) || "WorkStudio",
+    appendEnv: str3(s.settings.get("dtAppendEnv", "1")) === "1"
   };
 }
 async function dtCreds() {
   const s = need();
-  const appKey = str(await s.secrets.get("dtAppKey").catch(() => null));
-  const appSecret = str(await s.secrets.get("dtAppSecret").catch(() => null));
+  const appKey = str3(await s.secrets.get("dtAppKey").catch(() => null));
+  const appSecret = str3(await s.secrets.get("dtAppSecret").catch(() => null));
   return { appKey, appSecret };
 }
 async function dtReady() {
@@ -296,7 +1066,7 @@ async function dtAccessToken(force = false) {
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ appKey, appSecret }) },
     1e4
   );
-  const token = str(json.accessToken) || str(json.access_token);
+  const token = str3(json.accessToken) || str3(json.access_token);
   if (!token) throw new Error("\u6362\u53D6 accessToken \u5931\u8D25\uFF1A\u8FD4\u56DE\u91CC\u6CA1\u6709 token");
   const ttl = Number(json.expireIn || json.expiresIn || 7200);
   tokenCache = { key, token, exp: Date.now() + Math.max(ttl - 300, 60) * 1e3 };
@@ -355,7 +1125,7 @@ async function dtCreateRecord(cfg, token, fields) {
   const url = `${DT_NOTABLE}/bases/${encodeURIComponent(cfg.baseId)}/sheets/${encodeURIComponent(cfg.sheet)}/records?operatorId=${encodeURIComponent(cfg.operatorId)}`;
   const json = await dtFetch(url, { method: "POST", headers: dtHeaders(token), body: JSON.stringify({ records: [{ fields }] }) }, 15e3);
   const created = json.records && json.records[0] || json.value && json.value[0] || {};
-  return str(created.id) || str(json.id);
+  return str3(created.id) || str3(json.id);
 }
 async function dtSubmit(record, shots) {
   if (!await dtReady()) return { written: false, note: "\u672A\u914D\u7F6E\u9489\u9489\u8868\u683C" };
@@ -396,7 +1166,7 @@ async function dtSubmit(record, shots) {
 }
 async function dtWebhook() {
   const s = need();
-  return str(await s.secrets.get("dtWebhook").catch(() => null));
+  return str3(await s.secrets.get("dtWebhook").catch(() => null));
 }
 var NOTIFY_MAX = 300;
 function notifyBody(record, cfg) {
@@ -454,7 +1224,7 @@ async function dtNotify(record, cfg) {
 }
 async function readJSON(path) {
   try {
-    return JSON.parse(await readFile(path, "utf-8"));
+    return JSON.parse(await readFile2(path, "utf-8"));
   } catch {
     return null;
   }
@@ -464,7 +1234,7 @@ function byTimeDesc(items) {
 }
 var CODE_PREFIX = { \u9700\u6C42\u5EFA\u8BAE: "REQ", \u4F7F\u7528BUG: "BUG", \u4F7F\u7528\u54A8\u8BE2: "ASK", \u5176\u4ED6: "OTH" };
 function shortCode(type, n) {
-  return `${CODE_PREFIX[str(type)] || "FB"}-${String(n).padStart(4, "0")}`;
+  return `${CODE_PREFIX[str3(type)] || "FB"}-${String(n).padStart(4, "0")}`;
 }
 function withCodes(items) {
   const order = items.map((it, i) => i).sort((a, b) => (items[a].ts || 0) - (items[b].ts || 0) || a - b);
@@ -479,24 +1249,24 @@ function toText(v) {
   if (typeof v === "string") return v;
   if (typeof v === "number") return String(v);
   if (Array.isArray(v)) return v.map(toText).filter(Boolean).join("\u3001");
-  if (typeof v === "object") return str(v.name) || str(v.text) || str(v.deptName) || "";
+  if (typeof v === "object") return str3(v.name) || str3(v.text) || str3(v.deptName) || "";
   return "";
 }
 function deptText(v) {
   if (Array.isArray(v)) {
-    const names = v.map((x) => str(x && (x.name || x.deptName)) || str(x && x.deptId)).filter(Boolean);
+    const names = v.map((x) => str3(x && (x.name || x.deptName)) || str3(x && x.deptId)).filter(Boolean);
     return names.join("\u3001");
   }
-  return str(v);
+  return str3(v);
 }
 function shotList(v) {
   if (!Array.isArray(v)) return [];
   return v.map((x) => {
     if (typeof x === "string") return { name: x, url: "", resourceId: "" };
     return {
-      name: str(x && (x.filename || x.name)),
-      url: str(x && x.url),
-      resourceId: str(x && x.resourceId)
+      name: str3(x && (x.filename || x.name)),
+      url: str3(x && x.url),
+      resourceId: str3(x && x.resourceId)
     };
   }).filter((s) => s.name || s.url);
 }
@@ -521,7 +1291,7 @@ function feedItem(rec) {
   }
   const at = toText(f[DT_FIELDS.at]);
   const dept = deptTail || deptText(f[DT_FIELDS.dept]);
-  const recordId = str(rec && rec.id);
+  const recordId = str3(rec && rec.id);
   return {
     id: toText(f[DT_FIELDS.id]) || recordId,
     key: recordId || toText(f[DT_FIELDS.id]),
@@ -542,21 +1312,21 @@ function feedItem(rec) {
   };
 }
 function localItem(rec) {
-  const type = str(rec.type);
+  const type = str3(rec.type);
   const shotNames = Array.isArray(rec.shots) && rec.shots.length ? rec.shots : rec.shot ? [rec.shot] : [];
   return {
-    id: str(rec.id),
-    key: str(rec.id),
+    id: str3(rec.id),
+    key: str3(rec.id),
     recordId: "",
     type,
     plugin: "WorkStudio",
     version: "",
-    text: str(rec.text),
-    env: str(rec.system),
-    name: str(rec.name),
-    dept: str(rec.dept),
-    deptShort: str(rec.dept).split("-").pop(),
-    at: str(rec.at),
+    text: str3(rec.text),
+    env: str3(rec.system),
+    name: str3(rec.name),
+    dept: str3(rec.dept),
+    deptShort: str3(rec.dept).split("-").pop(),
+    at: str3(rec.at),
     ts: parseTime(rec.at),
     status: normStatus(rec.status),
     state: "",
@@ -564,7 +1334,7 @@ function localItem(rec) {
   };
 }
 async function readStatusMap() {
-  const raw = str(need().settings.get("feedStatus", ""));
+  const raw = str3(need().settings.get("feedStatus", ""));
   if (!raw) return {};
   try {
     const obj = JSON.parse(raw);
@@ -616,16 +1386,16 @@ function pickText(json) {
 }
 async function transcribe(input) {
   const s = need();
-  const endpoint = str(s.settings.get("asrEndpoint", ""));
+  const endpoint = str3(s.settings.get("asrEndpoint", ""));
   if (!endpoint) throw new Error("\u672A\u914D\u7F6E\u8BED\u97F3\u8BC6\u522B\u63A5\u53E3");
-  const audio = str(input.audio);
+  const audio = str3(input.audio);
   if (!audio) throw new Error("\u6CA1\u6709\u6536\u5230\u5F55\u97F3");
   const bytes = Buffer.from(audio, "base64");
   if (!bytes.length) throw new Error("\u5F55\u97F3\u4E3A\u7A7A");
   if (bytes.length > 20 * 1024 * 1024) throw new Error("\u5F55\u97F3\u8D85\u8FC7 20MB");
-  const mime = str(input.mime) || "audio/webm";
-  const lang = str(input.lang) || "zh-CN";
-  const model = str(s.settings.get("asrModel", "")) || "whisper-1";
+  const mime = str3(input.mime) || "audio/webm";
+  const lang = str3(input.lang) || "zh-CN";
+  const model = str3(s.settings.get("asrModel", "")) || "whisper-1";
   const token = await s.secrets.get("asrToken").catch(() => null) || "";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25e3);
@@ -676,13 +1446,13 @@ async function stateOf() {
     pending: all.filter((item) => !item.uploaded).length,
     endpoint: collectEndpoint(),
     hasToken: Boolean(token),
-    asrEndpoint: str(s.settings.get("asrEndpoint", "")),
-    asrModel: str(s.settings.get("asrModel", "")),
+    asrEndpoint: str3(s.settings.get("asrEndpoint", "")),
+    asrModel: str3(s.settings.get("asrModel", "")),
     hasAsrToken: Boolean(asrToken),
     shotCount: all.filter((item) => item.shot || Array.isArray(item.shots) && item.shots.length).length,
     profile: {
-      name: str(s.settings.get("profileName", "")),
-      dept: str(s.settings.get("profileDept", ""))
+      name: str3(s.settings.get("profileName", "")),
+      dept: str3(s.settings.get("profileDept", ""))
     },
     dingtalk: {
       enabled: Boolean(cfg.baseId && cfg.sheet && cfg.operatorId && appKey && appSecret),
@@ -716,12 +1486,12 @@ var commands = {
       data: { type: "string", required: true }
     },
     async run(input) {
-      const raw = str(input.data);
+      const raw = str3(input.data);
       if (!raw) throw new Error("\u622A\u56FE\u5185\u5BB9\u4E3A\u7A7A");
       const bytes = Buffer.from(raw, "base64");
       if (!bytes.length) throw new Error("\u622A\u56FE\u5185\u5BB9\u4E3A\u7A7A");
       if (bytes.length > 12 * 1024 * 1024) throw new Error("\u622A\u56FE\u8D85\u8FC7 12MB");
-      const mime = str(input.mime) || "image/png";
+      const mime = str3(input.mime) || "image/png";
       if (!/^image\//.test(mime)) throw new Error("\u53EA\u652F\u6301\u56FE\u7247");
       const byMime = {
         "image/png": ".png",
@@ -729,13 +1499,13 @@ var commands = {
         "image/webp": ".webp",
         "image/gif": ".gif"
       };
-      const source = str(input.name);
-      const sourceExt = extname(source).toLowerCase();
+      const source = str3(input.name);
+      const sourceExt = extname2(source).toLowerCase();
       const allowed = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
       const ext = allowed.has(sourceExt) ? sourceExt : byMime[mime] || ".png";
       const name = `${stamp()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
-      await mkdir(shotsDir(), { recursive: true });
-      await writeFile(join(shotsDir(), name), bytes);
+      await mkdir2(shotsDir(), { recursive: true });
+      await writeFile2(join3(shotsDir(), name), bytes);
       return { name };
     }
   },
@@ -754,7 +1524,7 @@ var commands = {
       savedShots: { type: "string" }
     },
     async run(input, ctx) {
-      const text = str(input.text);
+      const text = str3(input.text);
       if (!text) throw new Error("\u53CD\u9988\u5185\u5BB9\u4E0D\u80FD\u4E3A\u7A7A");
       if (text.length > 4e3) throw new Error("\u53CD\u9988\u5185\u5BB9\u8D85\u8FC7 4000 \u5B57");
       const at = /* @__PURE__ */ new Date();
@@ -762,18 +1532,18 @@ var commands = {
       const shots = [];
       const seenShotNames = /* @__PURE__ */ new Set();
       for (const rawName of listOf(input.savedShots)) {
-        const name2 = str(rawName);
+        const name2 = str3(rawName);
         if (!name2 || name2 !== name2.split(/[\\/]/).pop() || seenShotNames.has(name2)) continue;
         try {
-          const full = join(shotsDir(), name2);
-          const info = await stat(full);
+          const full = join3(shotsDir(), name2);
+          const info = await stat2(full);
           if (!info.isFile()) continue;
           if (info.size > 12 * 1024 * 1024) {
             ctx.log.warn(`\u622A\u56FE\u8D85\u8FC7 12MB\uFF1A${name2}`);
             continue;
           }
-          const bytes = await readFile(full);
-          const ext = extname(name2).slice(1).toLowerCase();
+          const bytes = await readFile2(full);
+          const ext = extname2(name2).slice(1).toLowerCase();
           shots.push({
             name: name2,
             mime: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext || "png"}`,
@@ -788,8 +1558,8 @@ var commands = {
         try {
           const name2 = await keepShot(token);
           if (seenShotNames.has(name2)) continue;
-          const bytes = await readFile(join(shotsDir(), name2));
-          const ext = extname(name2).slice(1).toLowerCase();
+          const bytes = await readFile2(join3(shotsDir(), name2));
+          const ext = extname2(name2).slice(1).toLowerCase();
           shots.push({
             name: name2,
             mime: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext || "png"}`,
@@ -800,15 +1570,15 @@ var commands = {
           ctx.log.warn(`\u622A\u56FE\u4FDD\u5B58\u5931\u8D25\uFF1A${msgOf(error)}`);
         }
       }
-      const name = str(input.name);
-      const dept = str(input.dept);
+      const name = str3(input.name);
+      const dept = str3(input.dept);
       const remembered = {};
       if (name) remembered.profileName = name;
       if (dept) remembered.profileDept = dept;
       if (Object.keys(remembered).length) need().settings.set(remembered);
       const record = {
         id: `FB-${stamp(at)}-${Math.random().toString(36).slice(2, 6)}`,
-        type: TYPES.includes(input.type) ? input.type : DEFAULT_TYPE,
+        type: TYPES2.includes(input.type) ? input.type : DEFAULT_TYPE,
         text,
         name,
         dept,
@@ -827,35 +1597,65 @@ var commands = {
         },
         uploaded: false
       };
-      const sent = await upload(record, shots);
-      record.uploaded = sent.uploaded;
+      let sent = { uploaded: false, reason: "" };
       let dt;
       let notify;
-      if (sent.uploaded && sent.collector) {
-        const row = sent.collector.row ? `\u7B2C ${sent.collector.row} \u884C` : "";
-        dt = {
-          written: true,
-          note: sent.collector.duplicate ? `\u8868\u4E2D\u5DF2\u6709\u8BE5\u8BB0\u5F55${row}` : `\u5DF2\u5199\u5165\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355${row ? " " + row : ""}`,
-          row: sent.collector.row || null,
-          duplicate: Boolean(sent.collector.duplicate),
-          table: sent.collector.table || "\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355"
-        };
-        notify = { sent: false, note: "\u7531\u6536\u96C6\u670D\u52A1\u5199\u5165\u7EDF\u4E00\u8868\uFF0C\u4E0D\u91CD\u590D\u53D1\u7FA4\u901A\u77E5" };
-      } else {
+      let directReady = false;
+      try {
+        directReady = await getAuth().isReady();
+      } catch (error) {
+        ctx.log.warn(`\u68C0\u67E5\u9489\u9489\u6388\u6743\u5931\u8D25\uFF1A${msgOf(error)}`);
+      }
+      if (directReady) {
+        let direct;
         try {
-          dt = await dtSubmit(record, shots);
+          direct = await appendFeedback(getAuth(), FEEDBACK_TABLE, record, shots);
         } catch (error) {
-          dt = { written: false, note: msgOf(error) };
+          direct = { written: false, duplicate: false, note: msgOf(error) };
         }
-        try {
-          notify = dt.written ? await dtNotify(record, dtConfig()) : { sent: false, note: "\u8868\u683C\u672A\u5199\u5165\uFF0C\u672A\u53D1\u7FA4\u901A\u77E5" };
-        } catch (error) {
-          notify = { sent: false, note: msgOf(error) };
+        const row = direct.row ? `\u7B2C ${direct.row} \u884C` : "";
+        const imageNote = direct.imageErrors ? `\uFF1B${direct.imageErrors} \u5F20\u622A\u56FE\u672A\u5199\u5165${direct.imageNote ? "\uFF1A" + direct.imageNote : ""}` : "";
+        sent = { uploaded: Boolean(direct.written), reason: direct.written ? "" : direct.note || "\u9489\u9489\u6388\u6743\u5199\u5165\u5931\u8D25" };
+        dt = {
+          written: Boolean(direct.written),
+          note: direct.written ? direct.duplicate ? `\u8868\u4E2D\u5DF2\u6709\u8BE5\u8BB0\u5F55${row}` : `\u5DF2\u901A\u8FC7\u9489\u9489\u6388\u6743\u5199\u5165${direct.table || FEEDBACK_TABLE.name}${row ? " " + row : ""}${imageNote}` : `\u5199\u5165\u53CD\u9988\u8868\u5931\u8D25\uFF1A${direct.note || "\u672A\u77E5\u9519\u8BEF"}`,
+          row: direct.row || null,
+          duplicate: Boolean(direct.duplicate),
+          table: direct.table || FEEDBACK_TABLE.name
+        };
+        notify = {
+          sent: false,
+          note: direct.written ? "\u7531\u5458\u5DE5\u9489\u9489\u6388\u6743\u76F4\u63A5\u5199\u5165\u8868\u683C\uFF0C\u4E0D\u91CD\u590D\u53D1\u7FA4\u901A\u77E5" : "\u8868\u683C\u672A\u5199\u5165\uFF0C\u672A\u53D1\u7FA4\u901A\u77E5"
+        };
+      } else {
+        sent = await upload(record, shots);
+        if (sent.uploaded && sent.collector) {
+          const row = sent.collector.row ? `\u7B2C ${sent.collector.row} \u884C` : "";
+          dt = {
+            written: true,
+            note: sent.collector.duplicate ? `\u8868\u4E2D\u5DF2\u6709\u8BE5\u8BB0\u5F55${row}` : `\u5DF2\u5199\u5165\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355${row ? " " + row : ""}`,
+            row: sent.collector.row || null,
+            duplicate: Boolean(sent.collector.duplicate),
+            table: sent.collector.table || "\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355"
+          };
+          notify = { sent: false, note: "\u7531\u6536\u96C6\u670D\u52A1\u5199\u5165\u7EDF\u4E00\u8868\uFF0C\u4E0D\u91CD\u590D\u53D1\u7FA4\u901A\u77E5" };
+        } else {
+          try {
+            dt = await dtSubmit(record, shots);
+          } catch (error) {
+            dt = { written: false, note: msgOf(error) };
+          }
+          try {
+            notify = dt.written ? await dtNotify(record, dtConfig()) : { sent: false, note: "\u8868\u683C\u672A\u5199\u5165\uFF0C\u672A\u53D1\u7FA4\u901A\u77E5" };
+          } catch (error) {
+            notify = { sent: false, note: msgOf(error) };
+          }
         }
       }
+      record.uploaded = sent.uploaded;
       record.dt = dt;
       record.notify = notify;
-      await mkdir(need().dataDir, { recursive: true });
+      await mkdir2(need().dataDir, { recursive: true });
       await appendFile(outboxPath(), `${JSON.stringify(record)}
 `, "utf-8");
       ctx.log.info(
@@ -893,7 +1693,7 @@ var commands = {
     },
     async run(input, ctx) {
       const limit = Math.min(Math.max(Number(input.limit) || 200, 1), 500);
-      const cachePath = join(need().dataDir, FEED_CACHE);
+      const cachePath = join3(need().dataDir, FEED_CACHE);
       const cache = await readJSON(cachePath);
       const localStatus = await readStatusMap();
       const fill = (items) => withCodes(
@@ -912,7 +1712,7 @@ var commands = {
           total: items.length,
           items
         };
-        await writeFile(cachePath, JSON.stringify(payload), "utf-8");
+        await writeFile2(cachePath, JSON.stringify(payload), "utf-8");
         ctx.log.info(`\u62C9\u53D6\u53CD\u9988\u7FA4\u95EE\u9898\u8BB0\u5F55\u6E05\u5355 ${items.length} \u6761`);
         return payload;
       } catch (error) {
@@ -933,7 +1733,7 @@ var commands = {
             total: items.length,
             items
           };
-          await writeFile(cachePath, JSON.stringify(payload), "utf-8");
+          await writeFile2(cachePath, JSON.stringify(payload), "utf-8");
           ctx.log.info(`\u62C9\u53D6\u9489\u9489\u8868\u683C ${items.length} \u6761`);
           return payload;
         } catch (error) {
@@ -983,7 +1783,7 @@ var commands = {
       status: { enum: ["todo", "doing", "done"], default: "todo" }
     },
     async run(input, ctx) {
-      const key = str(input.key);
+      const key = str3(input.key);
       if (!key) throw new Error("\u7F3A\u5C11\u8BB0\u5F55\u6807\u8BC6");
       const status = STATUS_KEYS.includes(input.status) ? input.status : "todo";
       const map = await readStatusMap();
@@ -1026,8 +1826,8 @@ var commands = {
         const url = `${DT_NOTABLE}/bases/${encodeURIComponent(cfg.baseId)}/sheets?operatorId=${encodeURIComponent(cfg.operatorId)}`;
         const json = await dtFetch(url, { headers: dtHeaders(token) }, 15e3);
         const list = json.value || json.sheets || json.result || [];
-        const names = (Array.isArray(list) ? list : []).map((x) => str(x.name)).filter(Boolean);
-        const ids = (Array.isArray(list) ? list : []).map((x) => str(x.id)).filter(Boolean);
+        const names = (Array.isArray(list) ? list : []).map((x) => str3(x.name)).filter(Boolean);
+        const ids = (Array.isArray(list) ? list : []).map((x) => str3(x.id)).filter(Boolean);
         const hit = names.includes(cfg.sheet) || ids.includes(cfg.sheet);
         return {
           ok: true,
@@ -1100,47 +1900,47 @@ var commands = {
     async run(input) {
       const s = need();
       const patch = {};
-      if (typeof input.dtWebhook === "string" && str(input.dtWebhook)) {
-        const hook = str(input.dtWebhook);
+      if (typeof input.dtWebhook === "string" && str3(input.dtWebhook)) {
+        const hook = str3(input.dtWebhook);
         if (!/^https:\/\//i.test(hook) || !/\/robot\/send/.test(hook)) {
           throw new Error("\u7FA4\u673A\u5668\u4EBA\u5730\u5740\u5F62\u5982 https://oapi.dingtalk.com/robot/send?access_token=xxx");
         }
       }
       if (typeof input.endpoint === "string") {
-        const endpoint = str(input.endpoint);
+        const endpoint = str3(input.endpoint);
         if (endpoint && !/^https?:\/\//i.test(endpoint)) throw new Error("\u6536\u96C6\u63A5\u53E3\u5FC5\u987B\u662F http(s) \u5730\u5740");
         patch.endpoint = endpoint;
       }
       if (typeof input.asrEndpoint === "string") {
-        const asrEndpoint = str(input.asrEndpoint);
+        const asrEndpoint = str3(input.asrEndpoint);
         if (asrEndpoint && !/^https?:\/\//i.test(asrEndpoint)) throw new Error("\u8BC6\u522B\u63A5\u53E3\u5FC5\u987B\u662F http(s) \u5730\u5740");
         patch.asrEndpoint = asrEndpoint;
       }
-      if (typeof input.asrModel === "string") patch.asrModel = str(input.asrModel);
-      if (typeof input.profileName === "string") patch.profileName = str(input.profileName);
-      if (typeof input.profileDept === "string") patch.profileDept = str(input.profileDept);
-      if (typeof input.dtBaseId === "string") patch.dtBaseId = str(input.dtBaseId);
-      if (typeof input.dtSheet === "string") patch.dtSheet = str(input.dtSheet);
-      if (typeof input.dtOperatorId === "string") patch.dtOperatorId = str(input.dtOperatorId);
-      if (typeof input.dtDeptId === "string") patch.dtDeptId = str(input.dtDeptId);
-      if (typeof input.dtVersion === "string") patch.dtVersion = str(input.dtVersion);
-      if (typeof input.dtPluginName === "string") patch.dtPluginName = str(input.dtPluginName);
+      if (typeof input.asrModel === "string") patch.asrModel = str3(input.asrModel);
+      if (typeof input.profileName === "string") patch.profileName = str3(input.profileName);
+      if (typeof input.profileDept === "string") patch.profileDept = str3(input.profileDept);
+      if (typeof input.dtBaseId === "string") patch.dtBaseId = str3(input.dtBaseId);
+      if (typeof input.dtSheet === "string") patch.dtSheet = str3(input.dtSheet);
+      if (typeof input.dtOperatorId === "string") patch.dtOperatorId = str3(input.dtOperatorId);
+      if (typeof input.dtDeptId === "string") patch.dtDeptId = str3(input.dtDeptId);
+      if (typeof input.dtVersion === "string") patch.dtVersion = str3(input.dtVersion);
+      if (typeof input.dtPluginName === "string") patch.dtPluginName = str3(input.dtPluginName);
       if (typeof input.dtAppendEnv === "boolean") patch.dtAppendEnv = input.dtAppendEnv ? "1" : "0";
       if (Object.keys(patch).length) s.settings.set(patch);
       if (input.clearToken) await s.secrets.set("uploadToken", null);
-      else if (typeof input.token === "string" && str(input.token)) await s.secrets.set("uploadToken", str(input.token));
+      else if (typeof input.token === "string" && str3(input.token)) await s.secrets.set("uploadToken", str3(input.token));
       if (input.clearAsrToken) await s.secrets.set("asrToken", null);
-      else if (typeof input.asrToken === "string" && str(input.asrToken)) await s.secrets.set("asrToken", str(input.asrToken));
-      if (typeof input.dtAppKey === "string" && str(input.dtAppKey)) await s.secrets.set("dtAppKey", str(input.dtAppKey));
+      else if (typeof input.asrToken === "string" && str3(input.asrToken)) await s.secrets.set("asrToken", str3(input.asrToken));
+      if (typeof input.dtAppKey === "string" && str3(input.dtAppKey)) await s.secrets.set("dtAppKey", str3(input.dtAppKey));
       if (input.clearDtSecret) {
         await s.secrets.set("dtAppSecret", null);
-      } else if (typeof input.dtAppSecret === "string" && str(input.dtAppSecret)) {
-        await s.secrets.set("dtAppSecret", str(input.dtAppSecret));
+      } else if (typeof input.dtAppSecret === "string" && str3(input.dtAppSecret)) {
+        await s.secrets.set("dtAppSecret", str3(input.dtAppSecret));
       }
       if (input.clearDtWebhook) {
         await s.secrets.set("dtWebhook", null);
-      } else if (typeof input.dtWebhook === "string" && str(input.dtWebhook)) {
-        await s.secrets.set("dtWebhook", str(input.dtWebhook));
+      } else if (typeof input.dtWebhook === "string" && str3(input.dtWebhook)) {
+        await s.secrets.set("dtWebhook", str3(input.dtWebhook));
       }
       tokenCache = { key: "", token: "", exp: 0 };
       return await stateOf();
@@ -1152,6 +1952,31 @@ var commands = {
     async run() {
       return await stateOf();
     }
+  },
+  [`${PLUGIN_ID}.authStatus`]: {
+    summary: "\u8BFB\u53D6\u672C\u63D2\u4EF6\u81EA\u5DF1\u7684\u9489\u9489\u6388\u6743\u72B6\u6001",
+    args: {},
+    async run() {
+      return await getAuth().status();
+    }
+  },
+  [`${PLUGIN_ID}.authStart`]: {
+    summary: "\u542F\u52A8\u672C\u63D2\u4EF6\u7684\u9489\u9489\u8BBE\u5907\u7801\u6388\u6743\uFF0C\u8FD4\u56DE\u9700\u8981\u6253\u5F00\u7684\u6388\u6743\u94FE\u63A5",
+    args: {},
+    async run() {
+      return await getAuth().begin();
+    }
+  },
+  [`${PLUGIN_ID}.authLogout`]: {
+    summary: "\u9000\u51FA\u672C\u63D2\u4EF6\u7684\u9489\u9489\u6388\u6743\uFF0C\u5E76\u6E05\u7A7A\u81EA\u52A8\u586B\u5165\u7684\u59D3\u540D\u548C\u90E8\u95E8",
+    args: {},
+    async run() {
+      const result = await getAuth().logout();
+      if (result.type === "idle") {
+        need().settings.set({ profileName: "", profileDept: "" });
+      }
+      return result;
+    }
   }
 };
 var workstudio = definePlugin({
@@ -1160,10 +1985,12 @@ var workstudio = definePlugin({
   lifecycle: {
     async activate(next) {
       scope = next;
-      await mkdir(shotsDir(), { recursive: true });
+      await mkdir2(shotsDir(), { recursive: true });
       next.log.info(`feedback-board \u5DF2\u6FC0\u6D3B\uFF1A${systemInfo().label}`);
     },
     deactivate() {
+      authClient?.dispose();
+      authClient = null;
       scope = null;
     }
   }

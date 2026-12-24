@@ -30,7 +30,7 @@ const which = process.argv[2];
 const targets = which ? [which] : ['prod', 'dev'];
 
 // 1. 重新打包
-execFileSync(process.execPath, [join(here, 'build.mjs')], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, [join(here, 'build.mjs'), '--universal'], { cwd: root, stdio: 'inherit' });
 execFileSync('node', [join(here, 'package.mjs')], { cwd: root, stdio: 'inherit' });
 
 // 2. 找到刚打出来的包

@@ -1,9 +1,12 @@
 /** 引擎行为测试：不联网、不写钉钉，用演示数据当输入。 */
-import { readFile, readdir } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeRunner, eq, ok, contains, throws } from './lib/assert.mjs';
 import { makeScope, boot } from './lib/mock-scope.mjs';
 import { load as loadFixture } from './lib/fixture.mjs';
+import { DingTalkAuth } from '../src/dingtalk.js';
+import { appendFeedback, FEEDBACK_TABLE } from '../src/feedback-table.js';
 
 const FIXTURE = await loadFixture();
 const LONG = FIXTURE.rows.reduce((a, b) => (b.text.length > a.text.length ? b : a));
@@ -204,7 +207,7 @@ export async function runUnit() {
     eq(data.dingtalk.sheet, '');
     eq(data.dingtalk.view, '');
     eq(data.endpoint, '', '收集接口应由用户配置');
-    eq(data.pluginVersion, '0.1.0');
+    eq(data.pluginVersion, '0.3.0');
     ok(data.env.label, '应带出系统版本');
   });
 
@@ -309,6 +312,115 @@ export async function runUnit() {
     const { call } = await boot(s.scope);
     await call('configure', { asrEndpoint: 'https://example.com/asr' });
     await throws(() => call('transcribe', { audio: '' }), '没有收到录音');
+  });
+
+
+  /* ---------- 钉钉授权 ---------- */
+  t.test('钉钉授权：设备码登录、状态校验与身份回填', async () => {
+    if (process.platform === 'win32') return;
+    const fakeRoot = await mkdtemp(join(tmpdir(), 'fb-dws-'));
+    const dataDir = await mkdtemp(join(tmpdir(), 'fb-auth-'));
+    const calls = join(fakeRoot, 'calls.log');
+    const oldRuntime = process.env.WORKSTUDIO_DWS_RUNTIME_DIR;
+    let auth;
+    try {
+      const script = `#!/usr/bin/env node
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
+const has = (name) => args.includes(name);
+if (has('login')) {
+  writeFileSync(${JSON.stringify(calls + '.loggedin')}, '1');
+  process.stderr.write('请打开 https://login.dingtalk.com/oauth2/device/verify.htm?user_code=TEST-CODE\\n');
+  process.stdout.write(JSON.stringify({ success: true, token_valid: true, corp_id: 'ding-test', user_id: 'user-1', user_name: '测试用户', corp_name: '测试公司' }));
+  setTimeout(() => {}, 300);
+} else if (has('status')) {
+  const valid = existsSync(${JSON.stringify(calls + '.loggedin')});
+  process.stdout.write(JSON.stringify({ success: valid, token_valid: valid, corp_id: 'ding-test', user_id: 'user-1', user_name: '测试用户', corp_name: '测试公司' }));
+} else if (has('get-self')) {
+  process.stdout.write(JSON.stringify({ success: true, result: [{ orgEmployeeModel: { orgUserName: '测试用户', depts: [{ deptName: '研发部' }], orgName: '测试公司', userId: 'user-1' } }] }));
+} else {
+  process.stdout.write('{"success":true}');
+}
+`;
+      const binary = join(fakeRoot, 'dws');
+      await writeFile(binary, script);
+      await chmod(binary, 0o700);
+      process.env.WORKSTUDIO_DWS_RUNTIME_DIR = fakeRoot;
+
+      const identities = [];
+      auth = new DingTalkAuth(dataDir, { onIdentity: (identity) => identities.push(identity) });
+      const started = await auth.begin();
+      eq(started.type, 'waiting', '授权启动后应进入等待确认');
+      eq(started.authorizationUrl.includes('user_code=TEST-CODE'), true, '应返回设备码授权链接');
+
+      let done;
+      for (let i = 0; i < 100; i += 1) {
+        done = await auth.status();
+        if (done.type === 'ready' || done.type === 'failed') break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      eq(done.type, 'ready', done.message || '授权应在登录完成后就绪');
+      eq(done.profile, 'ding-test:user-1');
+      eq(done.name, '测试用户');
+      eq(done.dept, '研发部');
+      eq(identities.length, 1, '身份回调应触发一次');
+      eq(identities[0].org, '测试公司');
+
+      const log = await readFile(calls, 'utf8');
+      ok(log.includes('"login"'), '应调用 auth login');
+      ok(log.includes('"status"'), '应调用 auth status 校验');
+      ok(log.includes('"get-self"'), '应调用 contact user get-self');
+
+      const loggedOut = await auth.logout();
+      eq(loggedOut.type, 'idle', '退出授权后应为未授权');
+      eq(loggedOut.name, '', '退出授权后应清空姓名');
+      eq(loggedOut.profile, '', '退出授权后应清空 profile');
+    } finally {
+      auth?.dispose();
+      if (oldRuntime === undefined) delete process.env.WORKSTUDIO_DWS_RUNTIME_DIR;
+      else process.env.WORKSTUDIO_DWS_RUNTIME_DIR = oldRuntime;
+      await rm(fakeRoot, { recursive: true, force: true });
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  /* ---------- 直接写反馈表 ---------- */
+  t.test('直写：消息 ID 已存在时幂等返回，不重复追加', async () => {
+    const calls = [];
+    const auth = {
+      snapshot: () => ({ name: '', dept: '' }),
+      call: async (args) => {
+        calls.push(args);
+        return { success: true, data: { cells: [[...Array(10).fill(''), 'DUP-ID', '', '']], rowIndices: [7] } };
+      },
+    };
+    const result = await appendFeedback(auth, FEEDBACK_TABLE, { id: 'DUP-ID', type: '使用BUG', text: '重复记录' }, []);
+    eq(result.duplicate, true);
+    eq(result.row, 7);
+    eq(calls.length, 1, '重复时只读表，不应追加');
+  });
+
+  t.test('直写：授权后追加一行并返回行号', async () => {
+    const calls = [];
+    const auth = {
+      snapshot: () => ({ name: '授权用户', dept: '授权部门' }),
+      call: async (args) => {
+        calls.push(args);
+        if (args[0] === 'sheet' && args[1] === 'append') return { success: true, a1Notation: '反馈群问题记录清单!C9:M9' };
+        return { success: true, data: { cells: [], rowIndices: [] } };
+      },
+    };
+    const result = await appendFeedback(auth, FEEDBACK_TABLE, { id: 'NEW-ID', type: '需求建议', text: '直接写表', at: '2026-12-24 15:00:00' }, []);
+    eq(result.written, true);
+    eq(result.duplicate, false);
+    eq(result.row, 9);
+    eq(result.images, 0);
+    const append = calls.find((args) => args[1] === 'append');
+    const argsText = append.map((arg) => String(arg)).join('\n');
+    ok(argsText.includes('NEW-ID'), '追加内容应带消息 ID');
+    ok(argsText.includes('授权用户'), '应使用授权身份填充姓名');
+    ok(argsText.includes('授权部门'), '应使用授权身份填充部门');
   });
 
   return t.run();
